@@ -1,4 +1,25 @@
-# AirTouch 2.0 beta
+# AirTouch 2.0.1 beta 2
+
+### Voice commands
+
+Choose **Enable voice commands** in the hand menu and allow microphone access.
+The Mic indicator stays visible while enabled, with short feedback after commands.
+Voice starts off each launch. **Pause tracking** releases the camera but keeps
+voice available for **Resume tracking**. Say **Stop listening** to stop the mic.
+Recognition uses the macOS command recognizer. AirTouch saves no audio.
+Nearby voices can trigger commands. Keep listening off when handling sensitive material.
+
+| Say | Effect |
+| --- | --- |
+| Clip that | Copy a screenshot to the clipboard. Paste with ⌘V. |
+| Save screenshot | Send ⇧⌘3 to save to the configured screenshot location |
+| Mission control | Send Control–Up |
+| Next window | Cycle windows in the current app |
+| Zoom in / Zoom out | Send ⌘+ or ⌘− to the front app |
+
+Commands assume standard Mac keyboard shortcuts and English recognition.
+Design guidance adapted from [Unslop by Damir Sokolovsky](https://github.com/heydamir/unslop)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) for native AppKit.
 
 **Start here** · Choose Recalibrate from the hand icon. Hold your index finger at each
 ring at a comfortable, consistent distance. In live mode, point away from your

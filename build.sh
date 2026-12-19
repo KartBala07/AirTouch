@@ -37,11 +37,14 @@ echo "== 3/5  trim the bundle, fix Info.plist, sign"
 find "$APP/Contents/Frameworks" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
 find "$APP/Contents/Frameworks" -name "*.pyi" -delete 2>/dev/null || true
 
+find "$APP/Contents" -path "*/cv2/data/*.xml" ! -name haarcascade_frontalface_default.xml -delete
 plist_set() {  # plist_set key type value
   /usr/libexec/PlistBuddy -c "Set :$1 $3" "$PLIST" 2>/dev/null \
     || /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$PLIST"
 }
 plist_set NSCameraUsageDescription string "AirTouch uses the camera to see your hand and fingertip. Video never leaves this Mac."
+plist_set NSMicrophoneUsageDescription string "Enable spoken commands such as Clip that. Turn off listening from the AirTouch menu."
+plist_set NSSpeechRecognitionUsageDescription string "Recognize short spoken commands for screenshots and Mac controls."
 plist_set LSUIElement bool true
 plist_set NSHighResolutionCapable bool true
 plist_set CFBundleDisplayName string AirTouch
@@ -68,7 +71,7 @@ mkdir -p dist/dmg
 cp -R "$APP" dist/dmg/
 cp "share/ReadMe first.txt" dist/dmg/
 ln -s /Applications dist/dmg/Applications
-hdiutil create -volname "AirTouch" -srcfolder dist/dmg -ov -format UDZO dist/AirTouch.dmg >/dev/null
+hdiutil create -volname "AirTouch" -srcfolder dist/dmg -ov -format ULMO dist/AirTouch.dmg >/dev/null
 
 echo
 echo "done (AirTouch $VERSION):"

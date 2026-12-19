@@ -69,11 +69,11 @@ from Quartz import (
 )
 from AppKit import NSString  # noqa: E402
 
-from . import updater
+from . import updater, voice
 from .version import __version__
 
-ACCENT = (0.16, 0.78, 1.00)
-GOOD = (0.30, 0.95, 0.55)
+ACCENT = (0.38, 0.76, 1.00)
+GOOD = (0.32, 0.86, 0.77)
 WARN = (1.00, 0.72, 0.25)
 BAD = (1.00, 0.38, 0.38)
 
@@ -245,7 +245,7 @@ class CalibrationView(BaseView):
         b = self.bounds()
         w, h = b.size.width, b.size.height
 
-        color(0.02, 0.03, 0.05, 0.86).set()
+        color(0.035, 0.057, 0.094, 0.91).set()
         NSBezierPath.fillRect_(NSMakeRect(0, 0, w, h))
 
         if self.done:
@@ -461,9 +461,11 @@ class Overlay(NSObject):
         want_cursor = bool(getattr(st, "show_cursor", True)) and tip is not None
         if want_cursor:
             x, y = tip
-            self.cursor_win.setFrameOrigin_(
-                (x - self.CURSOR / 2.0, self.screen_h - y - self.CURSOR / 2.0)
-            )
+            if getattr(self, "_last_position", None) != tip:
+                self._last_position = tip
+                self.cursor_win.setFrameOrigin_(
+                    (x - self.CURSOR / 2.0, self.screen_h - y - self.CURSOR / 2.0)
+                )
             self.cursor_view.mode = "keyboard" if st.zone == "keyboard" else "screen"
             if not self.cursor_win.isVisible():
                 self.cursor_win.orderFrontRegardless()
@@ -511,13 +513,13 @@ class Overlay(NSObject):
 # menu bar + settings panel
 # --------------------------------------------------------------------------
 OPTION_ROWS = [
-    ("require_pointing", "Only respond to a pointing hand (ignore fists / holding things)"),
-    ("gestures", "Enable fist / palm / scroll gestures"),
+    ("require_pointing", "Require pointing for cursor movement"),
+    ("gestures", "Enable hand gestures"),
     ("check_updates", "Check for updates at launch"),
     ("show_cursor", "Show pointer ring"),
-    ("motion_gate", "Only track when something moves (saves CPU)"),
-    ("click_on_single", "Single tap clicks (off = only double-tap clicks)"),
-    ("dry_run", "Dry run - never send real clicks"),
+    ("motion_gate", "Reduce processing when idle"),
+    ("click_on_single", "Click with a single tap"),
+    ("dry_run", "Practice without clicks"),
 ]
 
 
@@ -534,6 +536,10 @@ class SettingsContent(BaseView):
     def paint_(self, rect):
         NSColor.windowBackgroundColor().set()
         NSBezierPath.fillRect_(self.bounds())
+        NSColor.separatorColor().set()
+        NSBezierPath.fillRect_(NSMakeRect(24, 211, self.bounds().size.width - 48, 1))
+        NSColor.systemTealColor().set()
+        NSBezierPath.fillRect_(NSMakeRect(24, 42, 32, 2))
 
 
 def menu_item(target, title, action, key, enabled=True):
@@ -561,6 +567,9 @@ class AppShell(NSObject):
         self = objc.super(AppShell, self).init()
         if self is None:
             return None
+        self.speech = None
+        self.voice_pending = False
+        self.last_voice = -10
         self.controller = controller
         self.state = controller.state
         self.config = controller.config
@@ -594,17 +603,21 @@ class AppShell(NSObject):
         self.hand_item = menu_item(self, "Hand: -", None, "", enabled=False)
         self.counts_item = menu_item(self, "Taps 0   Clicks 0   Double 0", None, "", enabled=False)
         self.acc_item = menu_item(self, "Accessibility: checking", None, "", enabled=False)
-        for item in (self.title_item, self.hand_item, self.counts_item, self.acc_item):
+        details = NSMenu.alloc().init()
+        details.setAutoenablesItems_(False)
+        for item in (self.counts_item, self.acc_item):
+            details.addItem_(item)
+        for item in (self.title_item, self.hand_item):
             menu.addItem_(item)
         menu.addItem_(NSMenuItem.separatorItem())
 
         self.ax_item = menu_item(self, "Enable Accessibility\u2026", "enableAccessibility:", "")
-        menu.addItem_(self.ax_item)
+        details.addItem_(self.ax_item)
         self.test_item = menu_item(self, "Test click", "testClick:", "")
-        menu.addItem_(self.test_item)
+        details.addItem_(self.test_item)
         self.screen_item = menu_item(self, "Screen Recording: checking", None, "", enabled=False)
-        menu.addItem_(self.screen_item)
-        menu.addItem_(menu_item(self, "Relaunch AirTouch", "relaunch:", ""))
+        details.addItem_(self.screen_item)
+        details.addItem_(menu_item(self, "Relaunch AirTouch", "relaunch:", ""))
         self.pause_item = menu_item(self, "Pause tracking", "togglePause:", "p")
         menu.addItem_(self.pause_item)
         self.strict_item = menu_item(self, "Longer activation hold", "toggleStrict:", "")
@@ -614,8 +627,21 @@ class AppShell(NSObject):
         self.gestures_item = menu_item(self, "Gestures", "toggleGestures:", "g")
         menu.addItem_(self.gestures_item)
         menu.addItem_(NSMenuItem.separatorItem())
+        self.voice_item = menu_item(self, "Enable voice commands", "toggleVoice:", "")
+        menu.addItem_(self.voice_item)
+        commands = NSMenu.alloc().init()
+        commands.setAutoenablesItems_(False)
+        for phrase, purpose in voice.COMMANDS.items():
+            commands.addItem_(menu_item(self, f"“{phrase.capitalize()}”    {purpose}", None, "", enabled=False))
+        guide = menu_item(self, "What can I say?", None, "")
+        guide.setSubmenu_(commands)
+        menu.addItem_(guide)
+        menu.addItem_(NSMenuItem.separatorItem())
+        diagnostics = menu_item(self, "Diagnostics", None, "")
+        diagnostics.setSubmenu_(details)
+        menu.addItem_(diagnostics)
         self.update_item = menu_item(self, "Check for Updates\u2026", "updateAction:", "")
-        menu.addItem_(self.update_item)
+        details.addItem_(self.update_item)
         menu.addItem_(menu_item(self, "Settings\u2026", "openSettings:", ","))
         menu.addItem_(menu_item(self, "Custom gestures\u2026", "customGestures:", "e"))
         menu.addItem_(menu_item(self, "Recalibrate\u2026", "recalibrate:", ""))
@@ -625,6 +651,57 @@ class AppShell(NSObject):
         self.item.setMenu_(menu)
         self.refresh()
         self.auto_check()
+
+    def toggleVoice_(self, sender):
+        if self.speech is not None:
+            self.speech.stopListening()
+            self.speech.setDelegate_(None)
+            self.speech = None
+            self.voice_item.setTitle_("Enable voice commands")
+            self.item.button().setTitle_("")
+            return
+        if self.voice_pending:
+            return
+        import AVFoundation as av
+        self.voice_pending = True
+        self.voice_item.setTitle_("Waiting for microphone access…")
+
+        def reply(granted):
+            self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                "microphoneReady:", "yes" if granted else "no", False)
+
+        av.AVCaptureDevice.requestAccessForMediaType_completionHandler_(av.AVMediaTypeAudio, reply)
+
+    def microphoneReady_(self, answer):
+        self.voice_pending = False
+        if answer != "yes":
+            self.voice_item.setTitle_("Allow microphone in System Settings · Retry")
+            return
+        try:
+            self.speech = voice.recognizer(self)
+            self.speech.startListening()
+        except Exception as exc:
+            print("Voice unavailable", exc)
+            self.speech = None
+            self.voice_item.setTitle_("Voice unavailable · Retry")
+            return
+        self.item.button().setTitle_(" Mic")
+        self.voice_item.setTitle_("Stop listening")
+
+    def speechRecognizer_didRecognizeCommand_(self, sender, phrase):
+        phrase = str(phrase).lower().strip()
+        now = time.monotonic()
+        if sender != self.speech or phrase not in voice.COMMANDS:
+            return
+        if phrase == "stop listening":
+            self.toggleVoice_(None)
+            return
+        if now - self.last_voice < 1.1:
+            return
+        self.last_voice = now
+        self.state.last_event = voice.dispatch(self.controller, phrase)
+        self.item.button().setTitle_(" " + self.state.last_event)
+        self.refresh()
 
     # -- updates --------------------------------------------------------
     def updateAction_(self, sender=None):
@@ -791,7 +868,8 @@ class AppShell(NSObject):
     def buildSettingsView_(self, size):
         width, height = size
         view = SettingsContent.alloc().initWithFrame_(NSMakeRect(0, 0, width, height))
-        y = 18
+        view.addSubview_(_label("Pointer", 24, 18, 160, 14, bold=True))
+        y = 52
 
         view.addSubview_(_label("Control mode", 24, y + 3, 130, 13))
         popup = NSPopUpButton.alloc().initWithFrame_pullsDown_(
@@ -810,6 +888,7 @@ class AppShell(NSObject):
         slider = NSSlider.alloc().initWithFrame_(NSMakeRect(170, y - 3, 190, 24))
         slider.setMinValue_(1.0)
         slider.setMaxValue_(5.0)
+        slider.setTrackFillColor_(NSColor.systemBlueColor())
         slider.setContinuous_(True)
         slider.setTarget_(self)
         slider.setAction_("gainChanged:")
@@ -823,6 +902,7 @@ class AppShell(NSObject):
         slider = NSSlider.alloc().initWithFrame_(NSMakeRect(170, y - 3, 190, 24))
         slider.setMinValue_(1.025)
         slider.setMaxValue_(1.10)
+        slider.setTrackFillColor_(NSColor.systemBlueColor())
         slider.setContinuous_(True)
         slider.setTarget_(self)
         slider.setAction_("sensitivityChanged:")
@@ -830,13 +910,14 @@ class AppShell(NSObject):
         self._sliders["sens"] = slider
         self._value_labels["sens"] = _label("5.0% push", 366, y + 3, 90, 12, secondary=True)
         view.addSubview_(self._value_labels["sens"])
-        view.addSubview_(_label("left = easier to trigger", 170, y + 20, 190, 11, secondary=True))
+        view.addSubview_(_label("Lower values need less movement", 170, y + 20, 190, 11, secondary=True))
         y += 44
 
         view.addSubview_(_label("Smoothing", 24, y + 3, 130, 13))
         slider = NSSlider.alloc().initWithFrame_(NSMakeRect(170, y - 3, 190, 24))
         slider.setMinValue_(0.10)
         slider.setMaxValue_(0.60)
+        slider.setTrackFillColor_(NSColor.systemBlueColor())
         slider.setContinuous_(True)
         slider.setTarget_(self)
         slider.setAction_("smoothingChanged:")
@@ -844,12 +925,12 @@ class AppShell(NSObject):
         self._sliders["smoothing"] = slider
         self._value_labels["smoothing"] = _label("0.30", 366, y + 3, 90, 12, secondary=True)
         view.addSubview_(self._value_labels["smoothing"])
-        view.addSubview_(_label("left = steadier, right = snappier", 170, y + 20, 240, 11,
+        view.addSubview_(_label("Steady                                      Responsive", 170, y + 20, 240, 11,
                                 secondary=True))
         y += 44
 
-        view.addSubview_(_label("Behaviour", 24, y, 200, size=10.5, secondary=True))
-        y += 20
+        view.addSubview_(_label("Tracking", 24, y, 200, size=14, bold=True))
+        y += 30
         for idx, (key, title) in enumerate(OPTION_ROWS):
             box = NSButton.alloc().initWithFrame_(NSMakeRect(24, y, width - 48, 22))
             box.setButtonType_(NSSwitchButton)
@@ -892,7 +973,7 @@ class AppShell(NSObject):
 
     def show_settings(self):
         if self.settings_window is None:
-            width, height = 470, 520
+            width, height = 470, 570
             style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
             win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
                 NSMakeRect(0, 0, width, height), style, NSBackingStoreBuffered, False
@@ -951,6 +1032,9 @@ class AppShell(NSObject):
         title = f"AirTouch {__version__} \u00b7 {mode}"
         if st.paused:
             title += " \u00b7 paused"
+        if self.speech is not None and self.last_voice > 0 and time.monotonic() - self.last_voice > 2:
+            self.item.button().setTitle_(" Mic")
+            self.last_voice = -10
         self.title_item.setTitle_(title)
         self.pause_item.setTitle_("Resume tracking" if st.paused else "Pause tracking")
         self.strict_item.setState_(int(self.config.get("strict")))
@@ -966,9 +1050,8 @@ class AppShell(NSObject):
         rejected = getattr(st, "rejected", "")
         if rejected:
             posture = f"ignored ({rejected})"
-        self.hand_item.setTitle_(
-            f"Hand: {hand} ({posture})   cam {st.cam_fps:.0f} / track {st.det_fps:.0f} fps"
-        )
+        self.hand_item.setTitle_("Camera paused" if st.paused else
+                                 (posture.capitalize() if st.hand else "Waiting for a hand"))
         self.counts_item.setTitle_(
             f"Calibration error  {st.calib_rms:.1f} camera px" if st.has_calib else "Screen uncalibrated"
         )

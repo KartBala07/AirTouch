@@ -910,9 +910,9 @@ class Controller:
                 self._seq = seq
 
                 # cap inference rate: past ~20 fps the extra frames buy nothing,
-                # and drop to 8 fps when no hand has been seen for a moment
+                # and drop to 6 fps when no hand has been seen for a moment
                 recent = (now - self._last_hand_t) < 0.8
-                gap = self._min_frame_gap if recent else max(self._min_frame_gap, 1 / 8.0)
+                gap = self._min_frame_gap if recent else max(self._min_frame_gap, 1 / 6.0)
                 if now - self._last_track_t < gap:
                     time.sleep(0.003)
                     continue
@@ -1260,7 +1260,7 @@ def shot(args) -> int:
         cfg = Config()
         cfg.data["gain"] = 2.6
         shell = U.AppShell.alloc().initWithController_(_FakeCtl(st, cfg))
-        sv = shell.buildSettingsView_((470, 450))
+        sv = shell.buildSettingsView_((470, 570))
         shell._sync_controls()
         U.render_view(sv, out / "settings.png")
     except Exception as exc:
@@ -1327,7 +1327,14 @@ def main(argv=None) -> int:
     p.add_argument("--check-bundle", action="store_true", help="load bundled detectors without camera access")
     args = p.parse_args(argv)
     if args.check_bundle:
-        from . import ui, gestures_ui
+        from . import ui, gestures_ui, voice
+        from AppKit import NSApplication, NSSpeechRecognizer
+        NSApplication.sharedApplication()
+        check = Controller(args)
+        shell = ui.AppShell.alloc().initWithController_(check)
+        shell.buildSettingsView_((470, 570))
+        shell._sync_controls()
+        assert NSSpeechRecognizer and voice.COMMANDS
         FaceGuard()
         tracker = HandTracker(num_hands=2)
         try:
