@@ -29,9 +29,9 @@ from AppKit import (
     NSWindowStyleMaskTitled,
 )
 
-from . import custom
+from . import custom, glass
 
-WIDTH, HEIGHT = 640, 540
+WIDTH, HEIGHT = 672, 622
 ROW_H = 30
 
 
@@ -65,6 +65,8 @@ class GesturesEditor(NSObject):
             False,
         )
         self.window.setTitle_("Custom gestures")
+        self.panel = glass.GestureSurface.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, HEIGHT))
+        glass.install(self.window, self.panel)
         self.window.center()
         self.window.setReleasedWhenClosed_(False)
         self.window.setDelegate_(self)
@@ -77,43 +79,47 @@ class GesturesEditor(NSObject):
         return self.ctl.custom_gestures
 
     def rebuild(self) -> None:
-        self.window.contentView().subviews() and [
-            v.removeFromSuperview() for v in list(self.window.contentView().subviews())
+        self.panel.subviews() and [
+            v.removeFromSuperview() for v in list(self.panel.subviews())
         ]
-        view = self.window.contentView()
+        view = self.panel
 
-        view.addSubview_(_label("Custom gestures", 16, 34, 300, size=16, bold=True))
+        title = _label("Custom gestures", 28, 48, 340, size=23, bold=True)
+        title.setFrame_(NSMakeRect(28, HEIGHT - 52, 340, 34))
+        view.addSubview_(title)
         view.addSubview_(
-            _label("Tracking actions are off here. Hold a pose, then click Capture.",
-                   16, 58, WIDTH - 32, secondary=True)
+            _label("Hold a pose, then click Capture. Tracking actions are off.",
+                   32, 103, 417, secondary=True)
         )
 
         # ---- existing rules
-        self.preview = NSImageView.alloc().initWithFrame_(NSMakeRect(462, HEIGHT - 148, 162, 92))
+        self.preview = NSImageView.alloc().initWithFrame_(NSMakeRect(476, HEIGHT - 177, 162, 92))
         view.addSubview_(self.preview)
         self.recorded = None
-        self.name = NSTextField.alloc().initWithFrame_(NSMakeRect(16, HEIGHT - 100, 208, 24))
+        self.name = NSTextField.alloc().initWithFrame_(NSMakeRect(32, HEIGHT - 140, 208, 24))
         self.name.setPlaceholderString_("Name your pose")
         view.addSubview_(self.name)
-        capture = NSButton.alloc().initWithFrame_(NSMakeRect(230, HEIGHT - 103, 110, 30))
+        capture = NSButton.alloc().initWithFrame_(NSMakeRect(248, HEIGHT - 143, 110, 30))
         capture.setTitle_("Capture")
         capture.setBezelStyle_(1)
+        capture.setBezelColor_(glass.BLUE)
         capture.setTarget_(self)
         capture.setAction_("capturePose:")
         view.addSubview_(capture)
-        self.feedback = _label("Hold still for one second.", 16, 128, 444, secondary=True)
+        self.feedback = _label("Hold still for one second.", 32, 172, 434, secondary=True)
         view.addSubview_(self.feedback)
-        y = 164
-        capacity = max(1, (HEIGHT - 118 - 164) // ROW_H)   # room before the add row
+        view.addSubview_(_label("Saved gestures", 32, 245, 320, 15, bold=True))
+        y = 260
+        capacity = max(1, (HEIGHT - 182 - 260) // ROW_H)   # room before the add row
         shown = self.model.rules[:capacity]
         if not self.model.rules:
             view.addSubview_(
-                _label("No rules yet - pick a trigger below and press Add.", 16, y, WIDTH - 32,
+                _label("No rules yet - pick a trigger below and press Add.", 32, y + 18, WIDTH - 64,
                        secondary=True)
             )
             y += ROW_H
         for i, rule in enumerate(shown):
-            box = NSButton.alloc().initWithFrame_(NSMakeRect(16, HEIGHT - y - 18, 18, 18))
+            box = NSButton.alloc().initWithFrame_(NSMakeRect(30, HEIGHT - y - 18, 18, 18))
             box.setButtonType_(NSSwitchButton)
             box.setTitle_("")
             box.setState_(1 if rule.enabled else 0)
@@ -123,9 +129,9 @@ class GesturesEditor(NSObject):
             view.addSubview_(box)
 
             title = rule.label if rule.enabled else rule.label + "  (off)"
-            view.addSubview_(_label(title, 44, y, WIDTH - 130, size=12.5))
+            view.addSubview_(_label(title, 60, y + 18, WIDTH - 160, size=12.5))
 
-            drop = NSButton.alloc().initWithFrame_(NSMakeRect(WIDTH - 76, HEIGHT - y - 20, 44, 20))
+            drop = NSButton.alloc().initWithFrame_(NSMakeRect(WIDTH - 97, HEIGHT - y - 20, 65, 20))
             drop.setTitle_("Remove")
             drop.setBordered_(False)
             drop.setFont_(NSFont.systemFontOfSize_(11.5))
@@ -137,42 +143,43 @@ class GesturesEditor(NSObject):
         if len(self.model.rules) > capacity:
             view.addSubview_(
                 _label(f"+{len(self.model.rules) - capacity} more - remove some to see them",
-                       44, y, WIDTH - 130, size=11.5, secondary=True)
+                       60, y + 16, WIDTH - 140, size=11.5, secondary=True)
             )
 
         # ---- add a rule
-        y = HEIGHT - 118
-        view.addSubview_(_label("New rule", 16, y, 120, size=11, secondary=True, bold=True))
+        y = HEIGHT - 108
+        view.addSubview_(_label("New action", 32, y, 170, size=15, secondary=False, bold=True))
 
         self.trigger_popup = NSPopUpButton.alloc().initWithFrame_pullsDown_(
-            NSMakeRect(16, HEIGHT - y - 54, 172, 26), False
+            NSMakeRect(32, HEIGHT - y - 44, 172, 26), False
         )
         self.trigger_popup.addItemsWithTitles_([label for _, label in custom.TRIGGERS])
         view.addSubview_(self.trigger_popup)
 
         self.action_popup = NSPopUpButton.alloc().initWithFrame_pullsDown_(
-            NSMakeRect(196, HEIGHT - y - 54, 136, 26), False
+            NSMakeRect(212, HEIGHT - y - 44, 136, 26), False
         )
         self.action_popup.addItemsWithTitles_([label for _, label in custom.ACTIONS])
         self.action_popup.setTarget_(self)
         self.action_popup.setAction_("actionChanged:")
         view.addSubview_(self.action_popup)
 
-        self.value_field = NSTextField.alloc().initWithFrame_(NSMakeRect(340, HEIGHT - y - 52, 210, 24))
+        self.value_field = NSTextField.alloc().initWithFrame_(NSMakeRect(356, HEIGHT - y - 42, 210, 24))
         self.value_field.setPlaceholderString_("cmd+shift+4")
         self.value_field.setFont_(NSFont.systemFontOfSize_(12.5))
         view.addSubview_(self.value_field)
 
-        add = NSButton.alloc().initWithFrame_(NSMakeRect(560, HEIGHT - y - 54, 64, 28))
+        add = NSButton.alloc().initWithFrame_(NSMakeRect(576, HEIGHT - y - 44, 64, 28))
         add.setTitle_("Add")
         add.setBezelStyle_(1)
+        add.setBezelColor_(glass.BLUE)
         add.setTarget_(self)
         add.setAction_("addRule:")
         view.addSubview_(add)
 
         view.addSubview_(
-            _label("Rules run in addition to the built-in action. Keystrokes need Accessibility.",
-                   16, HEIGHT - 26, WIDTH - 32, size=11, secondary=True)
+            _label("Close this window to try your gesture. Keyboard shortcuts need Accessibility.",
+                   32, HEIGHT - 39, WIDTH - 32, size=11, secondary=True)
         )
 
     # ------------------------------------------------------------------

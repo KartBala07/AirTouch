@@ -12,6 +12,7 @@ CONFIG_VERSION = 3
 
 DEFAULTS: Dict[str, Any] = {
     "strict": False,
+    "dark": True,
     "config_version": 3,
     "mode": "auto",            # auto | relative | absolute
     "gain": 2.2,               # air-trackpad cursor speed
@@ -42,7 +43,7 @@ DEFAULTS: Dict[str, Any] = {
 NUMBERS = ("gain", "push_threshold", "pinch_threshold", "process_fps", "last_update_check",
            "smoothing", "grid_cell", "min_hand_scale", "gesture_wrist_y")
 INTS = ("camera_index", "capture_width", "capture_height")
-BOOLS = ("strict", "motion_gate", "show_preview", "show_hud", "show_cursor", "click_on_single",
+BOOLS = ("dark", "strict", "motion_gate", "show_preview", "show_hud", "show_cursor", "click_on_single",
          "dry_run", "require_pointing", "overlays_collapsed", "ax_prompted", "check_updates",
          "gestures")
 

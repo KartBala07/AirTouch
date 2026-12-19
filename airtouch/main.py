@@ -1260,7 +1260,7 @@ def shot(args) -> int:
         cfg = Config()
         cfg.data["gain"] = 2.6
         shell = U.AppShell.alloc().initWithController_(_FakeCtl(st, cfg))
-        sv = shell.buildSettingsView_((470, 570))
+        sv = shell.buildSettingsView_((502, 628))
         shell._sync_controls()
         U.render_view(sv, out / "settings.png")
     except Exception as exc:
@@ -1332,7 +1332,7 @@ def main(argv=None) -> int:
         NSApplication.sharedApplication()
         check = Controller(args)
         shell = ui.AppShell.alloc().initWithController_(check)
-        shell.buildSettingsView_((470, 570))
+        shell.buildSettingsView_((502, 628))
         shell._sync_controls()
         assert NSSpeechRecognizer and voice.COMMANDS
         FaceGuard()
