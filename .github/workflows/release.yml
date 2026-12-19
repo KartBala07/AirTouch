@@ -36,7 +36,19 @@ jobs:
       - name: Build .app, .zip and .dmg
         env:
           PYTHON: python
-        run: bash build.sh
+        run: |
+          bash build.sh
+          dist/AirTouch.app/Contents/MacOS/AirTouch --check-bundle
+          hdiutil verify dist/AirTouch.dmg
+
+      - name: Publish requested beta
+        if: github.ref == 'refs/heads/airtouch-2' && startsWith(github.event.head_commit.message, 'Release AirTouch 2 beta')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.0.0-beta.1 dist/AirTouch.dmg dist/AirTouch.zip --target "$GITHUB_SHA" --prerelease \
+            --title "AirTouch 2.0 beta 1 · Apple Silicon" \
+            --notes "Run Recalibrate first. Point away from your face to activate. Use Custom gestures to record a pose. Ad-hoc signed, not notarized. Live camera accuracy needs hardware testing."
 
       - name: Publish release assets
         if: startsWith(github.ref, 'refs/tags/')

@@ -16,6 +16,8 @@ from AppKit import (
     NSButton,
     NSColor,
     NSFont,
+    NSImageView,
+    NSTimer,
     NSMakeRect,
     NSObject,
     NSPopUpButton,
@@ -82,11 +84,13 @@ class GesturesEditor(NSObject):
 
         view.addSubview_(_label("Custom gestures", 16, 34, 300, size=16, bold=True))
         view.addSubview_(
-            _label("Tracking actions are off here. Hold a pose away from your face, then click Capture.",
+            _label("Tracking actions are off here. Hold a pose, then click Capture.",
                    16, 58, WIDTH - 32, secondary=True)
         )
 
         # ---- existing rules
+        self.preview = NSImageView.alloc().initWithFrame_(NSMakeRect(462, HEIGHT - 148, 162, 92))
+        view.addSubview_(self.preview)
         self.recorded = None
         self.name = NSTextField.alloc().initWithFrame_(NSMakeRect(16, HEIGHT - 100, 208, 24))
         self.name.setPlaceholderString_("Name your pose")
@@ -97,7 +101,7 @@ class GesturesEditor(NSObject):
         capture.setTarget_(self)
         capture.setAction_("capturePose:")
         view.addSubview_(capture)
-        self.feedback = _label("Hold still for one second.", 16, 128, WIDTH - 32, secondary=True)
+        self.feedback = _label("Hold still for one second.", 16, 128, 444, secondary=True)
         view.addSubview_(self.feedback)
         y = 164
         capacity = max(1, (HEIGHT - 118 - 164) // ROW_H)   # room before the add row
@@ -225,11 +229,22 @@ class GesturesEditor(NSObject):
             }.get(action, "")
         )
 
+    def previewTick_(self, timer):
+        from .ui import image_from_rgb
+        frame = self.ctl.state.preview_rgb
+        self.preview.setImage_(None if frame is None or self.ctl.state.paused else image_from_rgb(frame))
+
     def windowWillClose_(self, note) -> None:
+        self.timer.invalidate()
+        self.ctl.poses.samples.clear()
+        self.ctl.state.preview_rgb = None
         self.ctl.learning = False
         self.ctl.gestures_editor = None
 
     def show(self) -> None:
+        if not self.ctl.learning:
+            self.timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+                .1, self, "previewTick:", None, True)
         self.ctl.learning = True
         self.window.makeKeyAndOrderFront_(None)
 

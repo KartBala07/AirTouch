@@ -173,7 +173,7 @@ class Controller:
         )
         self.min_hand_scale = float(self.config.get("min_hand_scale"))
         self.gesture_wrist_y = float(self.config.get("gesture_wrist_y"))
-        self.gestures_enabled = bool(self.config.get("gestures"))
+        self.state.gestures_enabled = self.gestures_enabled = bool(self.config.get("gestures"))
         self._calib_buffer: List[Tuple[float, float, float]] = []
         self._right_down = False
         self._last_hand_t = 0.0
@@ -357,6 +357,7 @@ class Controller:
         except Exception as exc:  # degenerate taps
             self.state.calib_error = f"{exc} - try again, tap firmly at each ring"
             self.state.calib_index = 0
+            self.state.calib_map = []
             self.calib_points = []
             self.state.calib_target = tuple(self.grid[0])
             self.state.calib_dirty = True
@@ -428,7 +429,8 @@ class Controller:
         if hand is None:
             self._calib_buffer = []
             self.state.calib_progress = 0.0
-            self.state.calib_hint = "no hand - hold your fingertip over the ring"
+            self.state.calib_register = False
+            self.state.calib_hint = self.state.rejected or "Show your fingertip over the ring"
             return
 
         tip = hand.tip_px
@@ -794,7 +796,7 @@ class Controller:
     def _maybe_preview(self, frame, hand: Optional[Hand], now: float) -> None:
         # the thumbnail only exists inside the calibration screen: keeping the
         # image pipeline off while tracking saves a lot of CPU and memory
-        if self.state.mode != "calibrate":
+        if self.state.mode != "calibrate" and not self.learning:
             return
         if now - getattr(self, "_last_preview_at", 0.0) < 1 / 20.0:
             return
@@ -938,6 +940,7 @@ class Controller:
                 calibrating = self.state.mode == "calibrate"
                 active = hand if not reason or calibrating else None
                 if self.learning and not calibrating:
+                    self.intent = Intent()
                     if hand is not None:
                         self.poses.samples.append((now, feature(hand)))
                     else:
@@ -1321,7 +1324,17 @@ def main(argv=None) -> int:
     p.add_argument("--shot", default=None, help="render UI to PNGs in this directory and exit")
     p.add_argument("--test-click", action="store_true", help="verify that mouse events reach macOS, then exit")
     p.add_argument("--check-perms", action="store_true", help="report macOS permission state and exit")
+    p.add_argument("--check-bundle", action="store_true", help="load bundled detectors without camera access")
     args = p.parse_args(argv)
+    if args.check_bundle:
+        from . import ui, gestures_ui
+        FaceGuard()
+        tracker = HandTracker(num_hands=2)
+        try:
+            tracker.process_all(np.zeros((480, 640, 3), dtype=np.uint8), 1.0)
+        finally:
+            tracker.close()
+        return 0
 
     if args.check_perms:
         from .core import screen_capture_allowed

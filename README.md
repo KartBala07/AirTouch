@@ -1,4 +1,17 @@
-# AirTouch (beta 0.7)
+# AirTouch 2.0 beta
+
+**Start here** · Choose Recalibrate from the hand icon. Hold your index finger at each
+ring at a comfortable, consistent distance. In live mode, point away from your
+face for a quarter second to activate. Longer activation hold increases this to
+0.45 seconds. Check the menu for the reason a hand was ignored.
+
+The app considers two hands and follows one wrist at a time. A local frontal
+face detector excludes the chin and face area, including a short grace period
+for occlusion. Poor lighting, profiles and a hand already covering the face
+can defeat detection. A finger directly in front of the face can also be
+ignored. Move it to one side or choose air-trackpad mode. Use Pause tracking
+to stop the camera. This is camera-based pointing, without physical contact sensing.
+
 
 Turn the MacBook camera into a touchscreen: the app tracks your index fingertip and
 clicks wherever you point or poke. Tap twice quickly to select (double-click).
@@ -137,6 +150,14 @@ the screen, so no permission and no dialog.
 
 ## Custom gestures
 
+Choose **Custom gestures** and watch the live preview. Hold a distinct hand
+pose for a second, away from your face. Click Capture with your other hand,
+name it, choose an action, fill in the value and click Add. Close the editor,
+point to activate, then hold your pose for about a third of a second. Release
+before repeating. A matching pose takes priority over built-ins. Only normalized
+2D landmark coordinates are saved with your rule. Keep the same hand orientation.
+Use a harmless shortcut first. Similar poses can be confused.
+
 Menu -> **Custom gestures…** (⌘E). Bind any gesture the engine already recognises
 to a keystroke, an app, a URL or a shell command:
 
@@ -154,20 +175,11 @@ rule switched off.
 
 ## Calibrating absolute mode (optional)
 
-Nine pokes are gone. There are **five rings** - four corners and the centre - and you
-just **rest your fingertip on each one for 0.9 s** while an arc fills around it. No
-tapping, no timing, so the old "only 4 of 9 taps agreed" failure cannot happen; the
-recorded point is the median of ~30 samples taken while your finger was still.
-
-The app shows 9 rings, one at a time. **Reach your arm out toward the screen** (fingertip
-roughly a hand-width from the glass) - this is the posture the calibration assumes, and
-it is the posture you will use afterwards. Then for each ring:
-
-1. Point the index fingertip at the ring and hold still for a moment.
-2. **Poke forward** ~10 cm and back. That is a "tap". Pinching thumb+index also taps,
-   and **N** (or a mouse click) marks the current finger position with no gesture.
-3. Move to the next ring. Consecutive taps must be at least 60 camera-pixels apart,
-   otherwise the app refuses the point and tells you to move further.
+Hold still for 0.9 seconds per ring. AirTouch uses the median fingertip
+position across at least five samples. Move to the next ring when it fills.
+N or a click registers a visible fingertip manually. Repeated points within
+32 camera pixels of an earlier point are ignored. Recalibrate after changing
+the lid angle or your seating position.
 
 The camera thumbnail bottom-right shows a green dot for every recorded tap - the nine
 dots should form a rough 3x3 grid. If they clump together, your hand is not travelling
@@ -177,10 +189,6 @@ After all 9 points the homography is fitted with RANSAC and sanity-checked (area
 orientation, horizon). Bad tap sets are refused with the reason instead of silently
 producing a calibration that clicks in the wrong place. The result lands in
 `calibration.json`.
-
-Why "aim then poke" matters: poking throws the fingertip toward the camera, which shifts
-its image position more than aiming does. The tap therefore reports the *median of the
-pre-poke aim pose*, not the poke peak - that is what makes the 9 rings line up.
 
 ## While it runs
 
@@ -254,10 +262,8 @@ git commit -am "0.4.3" && git push
 ```
 
 `release.sh` refuses to overwrite an existing tag, so the version file is the single
-switch. `ci/release.yml` is a ready-made GitHub Actions workflow that does the same
-build on a `v*` tag and attaches the assets - move it to `.github/workflows/` once the
-pushing token has the `workflow` scope (`gh auth refresh -s workflow`). The token used
-here only had `repo`, so releases are published from this machine for now.
+switch. The active workflow in `.github/workflows/release.yml` builds the
+Apple Silicon app and DMG on the development branch and on version tags.
 
 **After an update macOS may ask for Camera again.** The builds are ad-hoc signed, so
 every release has a new signature and TCC treats it as a new app. Allow Camera once
