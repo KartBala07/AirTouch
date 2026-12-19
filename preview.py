@@ -18,6 +18,11 @@ c.state.cam_fps=30
 c.state.det_fps=28
 c.custom_gestures.rules=[Rule('Pose: Focus','key','cmd+shift+4'),Rule('pinch_double','app','Safari')]
 shell=ui.AppShell.alloc().initWithController_(c)
+class PreviewBackground(ui.BaseView):
+    def paint_(self,rect):
+        NSColor.windowBackgroundColor().set()
+        NSBezierPath.fillRect_(self.bounds())
+
 def render(view,name):
     view.layoutSubtreeIfNeeded()
     view.displayIfNeeded()
@@ -30,7 +35,11 @@ try:
     shell.show_settings()
     render(shell.settings_window.contentView(),'Settings')
     editor=gestures_ui.GesturesEditor.alloc().initWithController_(c)
-    render(editor.window.contentView(),'Gestures')
+    content=editor.window.contentView()
+    container=PreviewBackground.alloc().initWithFrame_(content.bounds())
+    editor.window.setContentView_(container)
+    container.addSubview_(content)
+    render(container,'Gestures')
 except Exception:
     traceback.print_exc()
 try:
@@ -38,7 +47,7 @@ try:
         rows=[i for i in m.itemArray() if not i.isHidden()]
         h=16+sum(10 if i.isSeparatorItem() else 27 for i in rows)
         win=NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(NSMakeRect(0,0,382,h),NSWindowStyleMaskTitled,NSBackingStoreBuffered,False)
-        view=ui.SettingsContent.alloc().initWithFrame_(NSMakeRect(0,0,382,h))
+        view=PreviewBackground.alloc().initWithFrame_(NSMakeRect(0,0,382,h))
         win.setContentView_(view)
         y=8
         for i in rows:
