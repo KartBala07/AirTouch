@@ -27,14 +27,13 @@ echo "== 2/5  PyInstaller (AirTouch $VERSION, this takes a few minutes)"
   --osx-bundle-identifier com.bala.airtouch \
   --add-data "models/hand_landmarker.task:models" \
   --add-data "stubs/matplotlib:matplotlib" \
+  --add-data "$("$PY" -c 'import cv2; print(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")'):cv2/data" \
   --collect-all mediapipe \
   --exclude-module matplotlib \
   --exclude-module tkinter \
   airtouch_main.py
 
 echo "== 3/5  trim the bundle, fix Info.plist, sign"
-# OpenCV ships haar cascades and sample data we never load.
-rm -rf "$APP/Contents/Frameworks/cv2/data" 2>/dev/null || true
 find "$APP/Contents/Frameworks" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
 find "$APP/Contents/Frameworks" -name "*.pyi" -delete 2>/dev/null || true
 

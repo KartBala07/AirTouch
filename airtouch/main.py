@@ -23,6 +23,7 @@ import numpy as np
 from . import core, paths, updater
 from .actions import SystemActions
 from .config import Config
+from .intent import FaceGuard, Intent, Poses, feature
 from .gestures import Action, GestureEngine
 from .smooth import PointerFilter
 from .core import (
@@ -35,7 +36,6 @@ from .core import (
     TapDetector,
     build_preview,
     calibration_grid,
-    calibration_grid5,
 )
 
 CALIB_INSET = 0.07
@@ -127,7 +127,7 @@ class State:
         self.preview_caption = "camera"
 
         # calibration
-        self.calib_total = 5
+        self.calib_total = 9
         self.calib_progress = 0.0
         self.calib_index = 0
         self.calib_target = (0.5, 0.5)
@@ -178,7 +178,10 @@ class Controller:
         self._right_down = False
         self._last_hand_t = 0.0
         self._last_track_t = 0.0
-        self.grid = calibration_grid5(CALIB_INSET)
+        self.grid = calibration_grid(CALIB_INSET)[[0, 2, 8, 6, 4, 1, 5, 7, 3]]
+        self.intent = Intent()
+        self.poses = Poses()
+        self.learning = False
         self.calib_points: List[Tuple[float, float]] = []
         self._smooth: Optional[Tuple[float, float]] = None
         self._cursor: Optional[Tuple[float, float]] = None
@@ -214,7 +217,7 @@ class Controller:
         st.click_single = bool(cfg.get("click_on_single"))
         st.show_cursor = bool(cfg.get("show_cursor"))
         self.clicker.dry_run = bool(cfg.get("dry_run")) or self.args.dry_run
-        st.dry_run = self.clicker.dry_run
+        st.dry_run = self.actions_.dry_run = self.clicker.dry_run
 
         want_gate = bool(cfg.get("motion_gate")) and not self.args.no_motion_gate
         if want_gate and self.gate is None:
@@ -260,12 +263,14 @@ class Controller:
             w, h = self.cam.size
             print(f"[airtouch] camera {w}x{h} @ {self.cam.fps:.0f}fps")
 
-        self.tracker = HandTracker()
+        self.tracker = HandTracker(num_hands=2)
+        self.faces = FaceGuard()
         self.calib = None if self.args.calibrate else Calibration.load(self.calib_path())
         if self.calib is not None and (
-            self.calib.screen_w != self._screen[0] or self.calib.screen_h != self._screen[1]
+            (self.cam is not None and self.cam.size != (self.calib.cam_w, self.calib.cam_h))
+            or self.calib.screen_w != self._screen[0] or self.calib.screen_h != self._screen[1]
         ):
-            print("[airtouch] calibration was made for a different screen size - redo it")
+            print("[airtouch] calibration was made for a different camera or screen resolution - redo it")
             self.calib = None
         self.state.has_calib = self.calib is not None
         mode = getattr(self.args, "mode", "auto")
@@ -363,6 +368,8 @@ class Controller:
         except Exception as exc:
             print(f"[airtouch] could not save calibration: {exc}", file=sys.stderr)
         self.state.has_calib = True
+        self.state.control = "absolute"
+        self.config.set("mode", "absolute")
         self.state.calib_rms = calib.rms
         self.state.calib_done = True
         self.state.calib_hint = (
@@ -376,6 +383,9 @@ class Controller:
     # ------------------------------------------------------------------
     def _record_calib_point(self, x: float, y: float) -> None:
         if self.state.calib_done:
+            return
+        if any(math.hypot(x - a, y - b) < 32 for a, b in self.calib_points):
+            self.state.calib_hint = "Move to the next ring"
             return
         self.calib_points.append((x, y))
         cw, ch = self.cam.size if self.cam is not None else (1280, 720)
@@ -441,7 +451,7 @@ class Controller:
         if buf:
             mx = float(np.median([b[0] for b in buf]))
             my = float(np.median([b[1] for b in buf]))
-            if math.hypot(tip[0] - mx, tip[1] - my) > 55.0:
+            if math.hypot(tip[0] - mx, tip[1] - my) > max(10, frame.shape[1] * .014):
                 self._calib_buffer = [(tip[0], tip[1], now)]
                 self.state.calib_progress = 0.0
                 self.state.calib_hint = "hold still on the ring"
@@ -452,7 +462,7 @@ class Controller:
         self.state.calib_progress = min(1.0, span / CALIB_HOLD)
         self.state.calib_hint = "hold still..." if span < CALIB_HOLD else "got it"
 
-        if span >= CALIB_HOLD:
+        if span >= CALIB_HOLD and len(buf) >= 5:
             xs = np.asarray([b[0] for b in buf], dtype=np.float32)
             ys = np.asarray([b[1] for b in buf], dtype=np.float32)
             self._calib_buffer = []
@@ -627,6 +637,10 @@ class Controller:
 
     def _live_step(self, frame, hand: Optional[Hand], taps, now: float) -> None:
         if hand is None or self.state.paused:
+            if self._right_down:
+                self.actions_.right_up(*(self._cursor or (0, 0)))
+                self._right_down = False
+            self.smoother.reset()
             self.gestures.reset()
             self.state.posture = "none"
             self.state.right_drag = False
@@ -680,6 +694,7 @@ class Controller:
         px_, py_ = self.smoother.update(sx, sy, now)
         self._smooth = (px_, py_)
         self.state.tip_screen = self._smooth
+        self._cursor = self._smooth
         if self._right_down:
             self.actions_.right_drag(px_, py_)
 
@@ -712,7 +727,7 @@ class Controller:
         trigger = self.CUSTOM_TRIGGERS.get(action.kind)
         if action.kind == "switch_window":
             trigger = "palm_right" if action.value > 0 else "palm_left"
-        if not trigger or not self.custom_gestures.rules:
+        if self.clicker.dry_run or not trigger or not self.custom_gestures.rules:
             return
         for line in self.custom_gestures.fire(trigger):
             print(f"[airtouch] custom: {line}")
@@ -864,6 +879,10 @@ class Controller:
             else:
                 # paused = camera released: no capture, no inference, no battery
                 if self.state.paused:
+                    self.intent = Intent()
+                    self.poses.reset()
+                    self.detector.reset()
+                    self._live_step(None, None, [], now)
                     if self.cam is not None and self.cam.is_running:
                         self.cam.stop()
                         print("[airtouch] paused - camera released")
@@ -881,6 +900,9 @@ class Controller:
 
                 frame, ts, seq = self.cam.read()
                 if frame is None or seq == self._seq:
+                    if now - self._last_track_t > .4:
+                        self._live_step(None, None, [], now)
+                        self.detector.reset()
                     time.sleep(0.004)
                     continue
                 self._seq = seq
@@ -905,49 +927,41 @@ class Controller:
                         continue
 
                 self._last_track_t = now
-                hand = self.tracker.process(frame, ts)
-                self.state.hand = hand is not None
+                hands = self.tracker.process_all(frame, ts)
+                boxes = self.faces.scan(frame, now) if hands else []
+                hand, reason = self.intent.select(hands, boxes, now, self.min_hand_scale,
+                                                  .45 if self.config.get("strict") else .25)
+                self.state.hand = bool(hands)
                 self.state.cam_fps = self.cam.fps
-
-                # A closed hand, a fist, or a hand gripping a cup/phone is not an
-                # input device: ignore it for cursor and taps, but keep drawing it.
-                active = None
-                taps = []
-                if hand is not None:
+                if hands:
                     self._last_hand_t = now
-                    # ignore hands that are far away, half out of frame, or at
-                    # face height - that is where false positives come from
-                    if hand.scale < self.min_hand_scale:
-                        self.state.rejected = "too far"
-                        hand_ok = False
-                    elif not (0.02 <= hand.tip[0] <= 0.98 and 0.03 <= hand.tip[1] <= 0.99):
-                        self.state.rejected = "edge of frame"
-                        hand_ok = False
+                calibrating = self.state.mode == "calibrate"
+                active = hand if not reason or calibrating else None
+                if self.learning and not calibrating:
+                    if hand is not None:
+                        self.poses.samples.append((now, feature(hand)))
                     else:
-                        self.state.rejected = ""
-                        hand_ok = True
-                    self.state.pointing = hand_ok and (
-                        bool(hand.pointing) or not self.require_pointing
-                    )
-                    # a fist or a flat palm is not "pointing", but the gesture
-                    # engine still needs to see it
-                    if hand_ok:
-                        active = hand
-                    if self.state.pointing:
-                        taps = self.detector.update(hand, now)
-                        self.state.ratio = hand.scale / max(
-                            self.detector.baseline or hand.scale, 1e-9
-                        )
-                    else:
-                        self.detector.reset()
-                        self.state.ratio = 1.0
+                        self.poses.samples.clear()
+                    active, reason = None, "learning pose"
+                if active is not None and not calibrating and self.gestures_enabled:
+                    rule, consumed = self.poses.update(active, list(self.custom_gestures.rules), now)
+                    if consumed:
+                        active, reason = None, "custom pose"
+                        if rule and not self.clicker.dry_run and not self.state.paused:
+                            self.state.last_event = self.custom_gestures.run(rule)
                 else:
-                    self.state.pointing = False
-                    self.state.rejected = ""
+                    self.poses.reset()
+                self.state.rejected = reason
+                self.state.pointing = active is not None and (active.pointing or not self.require_pointing)
+                taps = []
+                if self.state.pointing and not calibrating:
+                    taps = self.detector.update(active, now)
+                    self.state.ratio = active.scale / max(self.detector.baseline or active.scale, 1e-9)
+                else:
                     self.detector.reset()
                     self.state.ratio = 1.0
-
-                if self.state.mode == "calibrate":
+                if calibrating:
+                    self._live_step(frame, None, [], now)
                     self._calibration_step(frame, active, taps, now)
                 else:
                     self._live_step(frame, active, taps, now)
@@ -993,7 +1007,7 @@ class Controller:
             self.state.calib_rms = 0.0
             print("[airtouch] demo calibration generated (identity-ish)")
 
-        if self.calib is None and self.state.control == "absolute":
+        if self.args.calibrate or (self.calib is None and self.state.control == "absolute"):
             self.start_calibration()
 
         app = NSApplication.sharedApplication()

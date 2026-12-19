@@ -244,15 +244,20 @@ class HandTracker:
         self._last_ts = 0.0
 
     def process(self, bgr: np.ndarray, ts: float) -> Optional[Hand]:
+        hands = self.process_all(bgr, ts)
+        return hands[0] if hands else None
+
+    def process_all(self, bgr, ts):
         if ts <= self._last_ts:
             ts = self._last_ts + 0.001
         self._last_ts = ts
         rgb = np.ascontiguousarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
         img = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb)
         result = self._lm.detect_for_video(img, int(ts * 1000))
-        if not result.hand_landmarks:
-            return None
-        lms = result.hand_landmarks[0]
+        return [self._hand(bgr, result, i, landmarks)
+                for i, landmarks in enumerate(result.hand_landmarks)]
+
+    def _hand(self, bgr, result, i, lms):
         h, w = bgr.shape[:2]
         pts = np.array([[lm.x * w, lm.y * h] for lm in lms], dtype=np.float32)
         size = float(np.linalg.norm(pts[WRIST] - pts[MIDDLE_MCP])) or 1.0
@@ -264,7 +269,7 @@ class HandTracker:
         score = 0.0
         try:
             if result.handedness:
-                score = float(result.handedness[0][0].score)
+                score = float(result.handedness[i][0].score)
         except Exception:
             pass
         return Hand(

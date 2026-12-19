@@ -1,6 +1,6 @@
 mediapipe==1.2.2
 numpy==2.0.2
-opencv-python-headless==5.0.0.93
+opencv-python-headless==4.12.0.88
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.9
 pyobjc-core==11.1

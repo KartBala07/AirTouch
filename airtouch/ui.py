@@ -607,6 +607,8 @@ class AppShell(NSObject):
         menu.addItem_(menu_item(self, "Relaunch AirTouch", "relaunch:", ""))
         self.pause_item = menu_item(self, "Pause tracking", "togglePause:", "p")
         menu.addItem_(self.pause_item)
+        self.strict_item = menu_item(self, "Longer activation hold", "toggleStrict:", "")
+        menu.addItem_(self.strict_item)
         self.cursor_item = menu_item(self, "Show pointer ring", "toggleCursor:", "")
         menu.addItem_(self.cursor_item)
         self.gestures_item = menu_item(self, "Gestures", "toggleGestures:", "g")
@@ -686,6 +688,10 @@ class AppShell(NSObject):
         self._run_update_worker(self._check_worker)
 
     # -- actions --------------------------------------------------------
+    def toggleStrict_(self, sender):
+        self.config.set("strict", not self.config.get("strict"))
+        self.refresh()
+
     def togglePause_(self, sender=None):
         self.state.paused = not self.state.paused
         self.refresh()
@@ -946,6 +952,8 @@ class AppShell(NSObject):
         if st.paused:
             title += " \u00b7 paused"
         self.title_item.setTitle_(title)
+        self.pause_item.setTitle_("Resume tracking" if st.paused else "Pause tracking")
+        self.strict_item.setState_(int(self.config.get("strict")))
 
         self._refresh_update_item()
 
@@ -962,7 +970,7 @@ class AppShell(NSObject):
             f"Hand: {hand} ({posture})   cam {st.cam_fps:.0f} / track {st.det_fps:.0f} fps"
         )
         self.counts_item.setTitle_(
-            f"Taps {st.taps}   Clicks {st.clicks}   Double {st.doubles}"
+            f"Calibration error  {st.calib_rms:.1f} camera px" if st.has_calib else "Screen uncalibrated"
         )
         self.acc_item.setTitle_(
             "Accessibility: granted" if st.accessibility
@@ -979,7 +987,7 @@ class AppShell(NSObject):
             self.acc_item.setTitle_("Clicks: on")
 
         for item, on in (
-            (self.pause_item, st.paused),
+
             (self.cursor_item, getattr(st, "show_cursor", True)),
             (self.gestures_item, getattr(st, "gestures_enabled", True)),
         ):

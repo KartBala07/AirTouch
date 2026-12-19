@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import List
 
+import time
 import objc
 from AppKit import (
     NSBackingStoreBuffered,
@@ -28,7 +29,7 @@ from AppKit import (
 
 from . import custom
 
-WIDTH, HEIGHT = 640, 460
+WIDTH, HEIGHT = 640, 540
 ROW_H = 30
 
 
@@ -81,13 +82,25 @@ class GesturesEditor(NSObject):
 
         view.addSubview_(_label("Custom gestures", 16, 34, 300, size=16, bold=True))
         view.addSubview_(
-            _label("Bind a gesture AirTouch already sees to a keystroke, app, URL or shell command.",
+            _label("Tracking actions are off here. Hold a pose away from your face, then click Capture.",
                    16, 58, WIDTH - 32, secondary=True)
         )
 
         # ---- existing rules
-        y = 92
-        capacity = max(1, (HEIGHT - 118 - 92) // ROW_H)   # room before the add row
+        self.recorded = None
+        self.name = NSTextField.alloc().initWithFrame_(NSMakeRect(16, HEIGHT - 100, 208, 24))
+        self.name.setPlaceholderString_("Name your pose")
+        view.addSubview_(self.name)
+        capture = NSButton.alloc().initWithFrame_(NSMakeRect(230, HEIGHT - 103, 110, 30))
+        capture.setTitle_("Capture")
+        capture.setBezelStyle_(1)
+        capture.setTarget_(self)
+        capture.setAction_("capturePose:")
+        view.addSubview_(capture)
+        self.feedback = _label("Hold still for one second.", 16, 128, WIDTH - 32, secondary=True)
+        view.addSubview_(self.feedback)
+        y = 164
+        capacity = max(1, (HEIGHT - 118 - 164) // ROW_H)   # room before the add row
         shown = self.model.rules[:capacity]
         if not self.model.rules:
             view.addSubview_(
@@ -159,14 +172,34 @@ class GesturesEditor(NSObject):
         )
 
     # ------------------------------------------------------------------
+    def capturePose_(self, sender):
+        try:
+            self.recorded = self.ctl.poses.capture(time.monotonic())
+        except ValueError as exc:
+            self.feedback.setStringValue_(str(exc))
+            return
+        if self.trigger_popup.numberOfItems() == len(custom.TRIGGERS):
+            self.trigger_popup.addItemWithTitle_("Captured pose")
+        self.trigger_popup.selectItemAtIndex_(len(custom.TRIGGERS))
+        self.feedback.setStringValue_("Captured. Enter a name, choose an action below and click Add.")
+
     def addRule_(self, sender=None) -> None:
-        trigger = custom.TRIGGERS[max(0, self.trigger_popup.indexOfSelectedItem())][0]
+        index = max(0, self.trigger_popup.indexOfSelectedItem())
+        pose = None
+        if index == len(custom.TRIGGERS):
+            name = self.name.stringValue().strip()
+            if not name:
+                self.feedback.setStringValue_("Give this pose a name.")
+                return
+            trigger, pose = "Pose: " + name, self.recorded
+        else:
+            trigger = custom.TRIGGERS[index][0]
         action = custom.ACTIONS[max(0, self.action_popup.indexOfSelectedItem())][0]
         value = self.value_field.stringValue()
         if not value.strip():
-            self.ctl.state.last_event = "custom gesture needs a value"
+            self.feedback.setStringValue_("Enter an action value below.")
             return
-        self.model.add(trigger, action, value)
+        self.model.add(trigger, action, value, pose)
         self.ctl.state.last_event = f"added gesture: {trigger} → {action}"
         self.rebuild()
 
@@ -193,9 +226,11 @@ class GesturesEditor(NSObject):
         )
 
     def windowWillClose_(self, note) -> None:
+        self.ctl.learning = False
         self.ctl.gestures_editor = None
 
     def show(self) -> None:
+        self.ctl.learning = True
         self.window.makeKeyAndOrderFront_(None)
 
 

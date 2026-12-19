@@ -85,6 +85,7 @@ class Rule:
     action: str = "key"
     value: str = ""
     enabled: bool = True
+    pose: Optional[List[float]] = None
 
     @property
     def label(self) -> str:
@@ -120,11 +121,20 @@ class CustomGestures:
                 continue
             trigger = str(item.get("trigger", "")).strip()
             action = str(item.get("action", "key")).strip()
-            if trigger not in dict(TRIGGERS) or action not in dict(ACTIONS):
+            pose = item.get("pose")
+            if trigger.startswith("Pose: "):
+                if not (isinstance(pose, list) and len(pose) == 42 and
+                        all(isinstance(v, (int, float)) and -20 < v < 20 for v in pose)):
+                    continue
+            elif trigger in dict(TRIGGERS):
+                pose = None
+            else:
+                continue
+            if action not in dict(ACTIONS):
                 continue
             out.append(
                 Rule(
-                    trigger=trigger,
+                    trigger=trigger, pose=pose,
                     action=action,
                     value=str(item.get("value", "")),
                     enabled=bool(item.get("enabled", True)),
@@ -141,8 +151,8 @@ class CustomGestures:
         tmp.replace(path)
 
     # ------------------------------------------------------------------
-    def add(self, trigger: str, action: str, value: str) -> Rule:
-        rule = Rule(trigger=trigger, action=action, value=value.strip())
+    def add(self, trigger: str, action: str, value: str, pose=None) -> Rule:
+        rule = Rule(trigger=trigger, pose=pose, action=action, value=value.strip())
         self.rules.append(rule)
         self.save()
         return rule
