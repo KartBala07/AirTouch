@@ -87,3 +87,17 @@ class CrowdedFrameTests(unittest.TestCase):
         a.pointing = True
         self.assertTrue(gate.select([a], [], .4, .08)[1])
         self.assertFalse(gate.select([a], [], .68, .08)[1])
+
+class PreviewTests(unittest.TestCase):
+    def test_preview_is_optional_and_keeps_source(self):
+        from airtouch.core import tracking_preview
+        from airtouch.main import State
+        self.assertIsNone(State().monitor)
+        frame = np.zeros((480, 720, 3), np.uint8)
+        left, right = hand(100), hand(480)
+        rgb = tracking_preview(frame, [left,right], right, [(260,100,100,100)])
+        self.assertTrue(np.any(rgb[:, :180]))
+        self.assertTrue(np.any(rgb[:, 230:400]))
+        self.assertGreater(rgb[167,496,2], rgb[167,496,0])
+        self.assertFalse(frame.any())
+        self.assertFalse(tracking_preview(frame, [], None, []).any())

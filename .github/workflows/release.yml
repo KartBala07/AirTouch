@@ -47,9 +47,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v2.0.2-beta.3 dist/AirTouch.dmg dist/AirTouch.zip --target "$GITHUB_SHA" --prerelease \
-            --title "AirTouch 2.0.2 beta 3 · Apple Silicon" \
-            --notes "Dark mode is on by default. Toggle Dark mode or enable voice commands from the hand menu. Clip that copies a screenshot. Save screenshot uses the Mac screenshot shortcut. Point away from your face to activate. Use Custom gestures to record a pose. Ad-hoc signed, not notarized. Live voice and camera accuracy needs hardware testing."
+          gh release create v2.0.3-beta.4 dist/AirTouch.dmg dist/AirTouch.zip --target "$GITHUB_SHA" --prerelease \
+            --title "AirTouch 2.0.3 beta 4 · Apple Silicon" \
+            --notes "Choose Show Camera Preview for live hand landmarks. Dark mode is on by default. Toggle Dark mode or enable voice commands from the hand menu. Clip that copies a screenshot. Save screenshot uses the Mac screenshot shortcut. Point away from your face to activate. Use Custom gestures to record a pose. Ad-hoc signed, not notarized. Live voice and camera accuracy needs hardware testing."
 
       - name: Publish release assets
         if: startsWith(github.ref, 'refs/tags/')

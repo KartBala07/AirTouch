@@ -122,6 +122,7 @@ class State:
         self.status_txt = "starting up"
         self.status_col = (0.9, 0.9, 0.9)
 
+        self.monitor = None
         self.preview_rgb = None
         self.preview_seq = 0
         self.preview_caption = "camera"
@@ -795,8 +796,7 @@ class Controller:
 
     # ------------------------------------------------------------------
     def _maybe_preview(self, frame, hand: Optional[Hand], now: float) -> None:
-        # the thumbnail only exists inside the calibration screen: keeping the
-        # image pipeline off while tracking saves a lot of CPU and memory
+        # Calibration and pose recording have separate thumbnails.
         if self.state.mode != "calibrate" and not self.learning:
             return
         if now - getattr(self, "_last_preview_at", 0.0) < 1 / 20.0:
@@ -882,6 +882,10 @@ class Controller:
             else:
                 # paused = camera released: no capture, no inference, no battery
                 if self.state.paused:
+                    frames = self.state.monitor
+                    if frames is not None:
+                        frames.clear()
+                    del frames
                     self.intent = Intent()
                     self.poses.reset()
                     self.detector.reset()
@@ -912,7 +916,7 @@ class Controller:
 
                 # cap inference rate: past ~20 fps the extra frames buy nothing,
                 # and drop to 6 fps when no hand has been seen for a moment
-                recent = (now - self._last_hand_t) < 0.8
+                recent = (now - self._last_hand_t) < 0.8 or self.state.monitor is not None
                 gap = self._min_frame_gap if recent else max(self._min_frame_gap, 1 / 6.0)
                 if now - self._last_track_t < gap:
                     time.sleep(0.003)
@@ -920,7 +924,7 @@ class Controller:
 
                 # motion gate (MOG2): skip MediaPipe when nothing moved and no
                 # hand was seen recently, so idle frames cost ~nothing
-                if self.gate is not None and (now - self._last_hand_t) > 0.6:
+                if self.state.monitor is None and self.gate is not None and (now - self._last_hand_t) > 0.6:
                     moving = self.gate.update(frame)
                     # never go fully blind: keep a floor even when still
                     if not moving and (now - self._last_track_t) < 0.34:
@@ -980,6 +984,16 @@ class Controller:
                 else:
                     self._live_step(frame, active, taps, now)
                 self._maybe_preview(frame, hand, now)
+                monitor = self.state.monitor
+                if monitor is not None and now - getattr(self, "_monitor_time", -1) >= 1/20:
+                    from .core import tracking_preview
+                    self._monitor_time = now
+                    owner = hand if self.intent.ready and not self.learning and not calibrating else None
+                    rgb = tracking_preview(frame, hands, owner, boxes)
+                    status = reason or ("Tracking" if owner else "Waiting for a hand")
+                    monitor.append((now, rgb, len(hands), status))
+                    del rgb
+                del monitor
 
             dt = max(now - last, 1e-3)
             last = now
@@ -1342,9 +1356,15 @@ def main(argv=None) -> int:
         from AppKit import NSApplication, NSSpeechRecognizer
         NSApplication.sharedApplication()
         check = Controller(args)
+        check.config.data["check_updates"] = False
         shell = ui.AppShell.alloc().initWithController_(check)
         shell.buildSettingsView_((502, 628))
         shell._sync_controls()
+        shell.start()
+        shell.togglePreview_(None)
+        assert check.state.monitor is not None
+        shell.togglePreview_(None)
+        assert check.state.monitor is None
         assert NSSpeechRecognizer and voice.COMMANDS
         FaceGuard()
         tracker = HandTracker(num_hands=6)
