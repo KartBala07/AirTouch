@@ -38,35 +38,62 @@ def near_face(hand, boxes):
 
 
 class Intent:
+    """One pointer owner, regardless of MediaPipe result order."""
     def __init__(self):
+        self.reset()
+
+    def reset(self, blocked=False):
         self.wrist = None
+        self.side = ""
         self.ready = False
+        self.blocked = blocked
         self.last = self.since = self.pointed = -10
 
-    def select(self, hands, boxes, now, minimum, dwell=.25):
+    def select(self, hands, boxes, now, minimum, dwell=.25, preferred="", learning=False):
         candidates = [h for h in hands if h.scale >= minimum and
                       .02 <= h.tip[0] <= .98 and .03 <= h.tip[1] <= .99]
-        safe = [h for h in candidates if not near_face(h, boxes)]
+        visible = [h for h in candidates if not near_face(h, boxes)]
+        safe = [h for h in visible if not preferred or getattr(h, "side", "") == preferred]
         if not safe:
-            self.__init__()
+            self.reset()
+            if visible:
+                return None, f"show {preferred.lower()} hand"
             return None, "near face" if candidates else ("out of range" if hands else "")
-        if self.wrist is not None and now - self.last < .3:
-            hand = min(safe, key=lambda h: math.dist(h.wrist, self.wrist))
-            if math.dist(hand.wrist, self.wrist) > .16:
-                self.__init__()
-                return None, "hand changed"
+        pointing = [h for h in safe if h.pointing]
+        if self.blocked and pointing and not learning:
+            return None, "relax, then point again"
+        self.blocked = False
+        if self.wrist is not None and now - self.last < .35:
+            ranked = sorted(safe, key=lambda h: math.dist(h.wrist, self.wrist))
+            hand = ranked[0]
+            dist = math.dist(hand.wrist, self.wrist)
+            side = getattr(hand, "side", "")
+            ambiguous = len(ranked) > 1 and (
+                math.dist(ranked[1].wrist, self.wrist) - dist < .045 or
+                math.dist(hand.wrist, ranked[1].wrist) < .085)
+            changed = (self.side and side and side != self.side and getattr(hand,"score",0) > .85)
+            if ambiguous or changed or dist > .16 or not .58 < hand.scale / self.scale < 1.72:
+                self.reset(blocked=bool(pointing))
+                return None, "separate hands and point again"
         else:
-            hand = max(safe, key=lambda h: (h.pointing, h.scale))
-            self.ready = False
+            self.reset()
+            if len(pointing) > 1 or (learning and len(safe) > 1):
+                return None, "use one pointing hand"
+            if not pointing and not learning:
+                return None, "point to activate"
+            hand = safe[0] if learning else pointing[0]
             self.since = now
-        self.last, self.wrist = now, hand.wrist
+        self.last, self.wrist, self.scale = now, hand.wrist, hand.scale
+        if getattr(hand, "score", 0) > .85:
+            self.side = hand.side
         if hand.pointing:
             self.pointed = now
             self.ready |= now - self.since >= dwell
         else:
             self.since = now
-            if now - self.pointed > 2:
-                self.ready = False
+            if not learning and (not self.ready or now - self.pointed > 2):
+                self.reset()
+                return None, "point to activate"
         return hand, "" if self.ready else "point to activate"
 
 

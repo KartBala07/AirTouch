@@ -69,7 +69,8 @@ from Quartz import (
 )
 from AppKit import NSString  # noqa: E402
 
-from . import updater, voice
+from . import updater, voice, glass
+from AppKit import NSSwitch
 from .version import __version__
 
 ACCENT = (0.38, 0.76, 1.00)
@@ -534,12 +535,7 @@ def _label(text, x, y, w, size=12.5, bold=False, secondary=False):
 
 class SettingsContent(BaseView):
     def paint_(self, rect):
-        NSColor.windowBackgroundColor().set()
-        NSBezierPath.fillRect_(self.bounds())
-        NSColor.separatorColor().set()
-        NSBezierPath.fillRect_(NSMakeRect(24, 211, self.bounds().size.width - 48, 1))
-        NSColor.systemTealColor().set()
-        NSBezierPath.fillRect_(NSMakeRect(24, 42, 32, 2))
+        glass.paint(self, [(74, 195), (282, 250)])
 
 
 def menu_item(target, title, action, key, enabled=True):
@@ -573,6 +569,7 @@ class AppShell(NSObject):
         self.controller = controller
         self.state = controller.state
         self.config = controller.config
+        glass.appearance(self.config.get("dark"))
         self.overlay = getattr(controller, "overlay", None)
         self._option_keys = [row[0] for row in OPTION_ROWS]
         return self
@@ -620,6 +617,17 @@ class AppShell(NSObject):
         details.addItem_(menu_item(self, "Relaunch AirTouch", "relaunch:", ""))
         self.pause_item = menu_item(self, "Pause tracking", "togglePause:", "p")
         menu.addItem_(self.pause_item)
+        choices = NSMenu.alloc().init()
+        choices.setAutoenablesItems_(False)
+        self.hand_choices = []
+        for index, side in enumerate(("Automatic", "Left hand", "Right hand")):
+            choice = menu_item(self, side, "chooseHand:", "")
+            choice.setTag_(index)
+            self.hand_choices.append(choice)
+            choices.addItem_(choice)
+        control = menu_item(self, "Control hand", None, "")
+        control.setSubmenu_(choices)
+        menu.addItem_(control)
         self.strict_item = menu_item(self, "Longer activation hold", "toggleStrict:", "")
         menu.addItem_(self.strict_item)
         self.cursor_item = menu_item(self, "Show pointer ring", "toggleCursor:", "")
@@ -637,6 +645,9 @@ class AppShell(NSObject):
         guide.setSubmenu_(commands)
         menu.addItem_(guide)
         menu.addItem_(NSMenuItem.separatorItem())
+        self.dark_item = menu_item(self, "Dark mode", "toggleDark:", "")
+        self.dark_item.setState_(int(self.config.get("dark")))
+        menu.addItem_(self.dark_item)
         diagnostics = menu_item(self, "Diagnostics", None, "")
         diagnostics.setSubmenu_(details)
         menu.addItem_(diagnostics)
@@ -765,6 +776,18 @@ class AppShell(NSObject):
         self._run_update_worker(self._check_worker)
 
     # -- actions --------------------------------------------------------
+    def chooseHand_(self, sender):
+        self.config.set("hand_side", ("", "Left", "Right")[int(sender.tag())])
+        self.refresh()
+
+    def toggleDark_(self, sender):
+        dark = not self.config.get("dark")
+        self.config.set("dark", dark)
+        glass.appearance(dark)
+        self.dark_item.setState_(int(dark))
+        for window in NSApplication.sharedApplication().windows():
+            window.contentView().setNeedsDisplay_(True)
+
     def toggleStrict_(self, sender):
         self.config.set("strict", not self.config.get("strict"))
         self.refresh()
@@ -868,12 +891,15 @@ class AppShell(NSObject):
     def buildSettingsView_(self, size):
         width, height = size
         view = SettingsContent.alloc().initWithFrame_(NSMakeRect(0, 0, width, height))
-        view.addSubview_(_label("Pointer", 24, 18, 160, 14, bold=True))
-        y = 52
+        title = _label("AirTouch", 28, 17, 240, 24, bold=True)
+        title.setFrame_(NSMakeRect(28, 17, 240, 34))
+        view.addSubview_(title)
+        view.addSubview_(_label("Pointer", 32, 88, 160, 15, bold=True))
+        y = 120
 
-        view.addSubview_(_label("Control mode", 24, y + 3, 130, 13))
+        view.addSubview_(_label("Control mode", 32, y + 3, 130, 13))
         popup = NSPopUpButton.alloc().initWithFrame_pullsDown_(
-            NSMakeRect(170, y - 3, 276, 26), False
+            NSMakeRect(178, y - 3, 290, 26), False
         )
         popup.addItemsWithTitles_(
             ["Air-trackpad (no calibration)", "Absolute (point at the screen)"]
@@ -882,72 +908,71 @@ class AppShell(NSObject):
         popup.setAction_("modeChanged:")
         view.addSubview_(popup)
         self._popup = popup
-        y += 44
+        y += 34
 
-        view.addSubview_(_label("Cursor speed", 24, y + 3, 130, 13))
-        slider = NSSlider.alloc().initWithFrame_(NSMakeRect(170, y - 3, 190, 24))
+        view.addSubview_(_label("Cursor speed", 32, y + 3, 130, 13))
+        slider = NSSlider.alloc().initWithFrame_(NSMakeRect(178, y - 3, 200, 24))
         slider.setMinValue_(1.0)
         slider.setMaxValue_(5.0)
-        slider.setTrackFillColor_(NSColor.systemBlueColor())
+        slider.setTrackFillColor_(glass.BLUE)
         slider.setContinuous_(True)
         slider.setTarget_(self)
         slider.setAction_("gainChanged:")
         view.addSubview_(slider)
         self._sliders["gain"] = slider
-        self._value_labels["gain"] = _label("2.2x", 366, y + 3, 80, 12, secondary=True)
+        self._value_labels["gain"] = _label("2.2x", 388, y + 3, 80, 12, secondary=True)
         view.addSubview_(self._value_labels["gain"])
-        y += 38
+        y += 32
 
-        view.addSubview_(_label("Tap sensitivity", 24, y + 3, 130, 13))
-        slider = NSSlider.alloc().initWithFrame_(NSMakeRect(170, y - 3, 190, 24))
+        view.addSubview_(_label("Tap sensitivity", 32, y + 3, 130, 13))
+        slider = NSSlider.alloc().initWithFrame_(NSMakeRect(178, y - 3, 200, 24))
         slider.setMinValue_(1.025)
         slider.setMaxValue_(1.10)
-        slider.setTrackFillColor_(NSColor.systemBlueColor())
+        slider.setTrackFillColor_(glass.BLUE)
         slider.setContinuous_(True)
         slider.setTarget_(self)
         slider.setAction_("sensitivityChanged:")
         view.addSubview_(slider)
         self._sliders["sens"] = slider
-        self._value_labels["sens"] = _label("5.0% push", 366, y + 3, 90, 12, secondary=True)
+        self._value_labels["sens"] = _label("5.0% push", 388, y + 3, 90, 12, secondary=True)
         view.addSubview_(self._value_labels["sens"])
-        view.addSubview_(_label("Lower values need less movement", 170, y + 20, 190, 11, secondary=True))
-        y += 44
+        slider.setToolTip_("Lower values need less movement")
+        y += 39
 
-        view.addSubview_(_label("Smoothing", 24, y + 3, 130, 13))
-        slider = NSSlider.alloc().initWithFrame_(NSMakeRect(170, y - 3, 190, 24))
+        view.addSubview_(_label("Smoothing", 32, y + 3, 130, 13))
+        slider = NSSlider.alloc().initWithFrame_(NSMakeRect(178, y - 3, 200, 24))
         slider.setMinValue_(0.10)
         slider.setMaxValue_(0.60)
-        slider.setTrackFillColor_(NSColor.systemBlueColor())
+        slider.setTrackFillColor_(glass.BLUE)
         slider.setContinuous_(True)
         slider.setTarget_(self)
         slider.setAction_("smoothingChanged:")
         view.addSubview_(slider)
         self._sliders["smoothing"] = slider
-        self._value_labels["smoothing"] = _label("0.30", 366, y + 3, 90, 12, secondary=True)
+        self._value_labels["smoothing"] = _label("0.30", 388, y + 3, 90, 12, secondary=True)
         view.addSubview_(self._value_labels["smoothing"])
-        view.addSubview_(_label("Steady                                      Responsive", 170, y + 20, 240, 11,
-                                secondary=True))
-        y += 44
+        slider.setToolTip_("Lower for stability, higher for faster movement")
 
-        view.addSubview_(_label("Tracking", 24, y, 200, size=14, bold=True))
+        y = 297
+        view.addSubview_(_label("Tracking", 32, y, 200, size=14, bold=True))
         y += 30
         for idx, (key, title) in enumerate(OPTION_ROWS):
-            box = NSButton.alloc().initWithFrame_(NSMakeRect(24, y, width - 48, 22))
-            box.setButtonType_(NSSwitchButton)
-            box.setTitle_(title)
-            box.setFont_(NSFont.systemFontOfSize_(12.5))
+            view.addSubview_(_label(title, 32, y + 2, 385, 13))
+            box = NSSwitch.alloc().initWithFrame_(NSMakeRect(width - 76, y - 1, 44, 24))
+            box.setAccessibilityLabel_(title)
             box.setTag_(idx)
             box.setState_(NSControlStateValueOn if self.config.get(key) else NSControlStateValueOff)
             box.setTarget_(self)
             box.setAction_("optionChanged:")
             view.addSubview_(box)
             self._value_labels["opt_" + key] = box
-            y += 26
+            y += 28
 
-        y += 6
-        rec = NSButton.alloc().initWithFrame_(NSMakeRect(24, y, 140, 30))
+        y = 550
+        rec = NSButton.alloc().initWithFrame_(NSMakeRect(25, y, 140, 30))
         rec.setBezelStyle_(1)
         rec.setTitle_("Recalibrate\u2026")
+        rec.setBezelColor_(glass.BLUE)
         rec.setTarget_(self)
         rec.setAction_("recalibrate:")
         view.addSubview_(rec)
@@ -966,14 +991,15 @@ class AppShell(NSObject):
         quit_btn.setAction_("quitApp:")
         view.addSubview_(quit_btn)
 
-        self._status_label = _label("", 24, height - 56, width - 48, 11, secondary=True)
-        self._status_label.setFrame_(NSMakeRect(24, height - 56, width - 48, 36))
+        self._status_label = _label("", 28, 48, width - 56, 12, secondary=True)
+        self._status_label.setFrame_(NSMakeRect(28, 48, width - 56, 18))
         view.addSubview_(self._status_label)
+        view.addSubview_(_label("Voice commands are available in the menu bar.", 32, 589, 440, 12, secondary=True))
         return view
 
     def show_settings(self):
         if self.settings_window is None:
-            width, height = 470, 570
+            width, height = 502, 628
             style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
             win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
                 NSMakeRect(0, 0, width, height), style, NSBackingStoreBuffered, False
@@ -981,7 +1007,8 @@ class AppShell(NSObject):
             win.setTitle_("AirTouch Settings")
             win.setReleasedWhenClosed_(False)
             win.setDelegate_(self)
-            win.setContentView_(self.buildSettingsView_((width, height)))
+            self.panel = self.buildSettingsView_((width, height))
+            glass.install(win, self.panel)
             win.center()
             self.settings_window = win
 
@@ -1037,6 +1064,8 @@ class AppShell(NSObject):
             self.last_voice = -10
         self.title_item.setTitle_(title)
         self.pause_item.setTitle_("Resume tracking" if st.paused else "Pause tracking")
+        for side, item in zip(("", "Left", "Right"), self.hand_choices):
+            item.setState_(int(side == self.config.get("hand_side")))
         self.strict_item.setState_(int(self.config.get("strict")))
 
         self._refresh_update_item()
@@ -1081,14 +1110,15 @@ class AppShell(NSObject):
             and self.settings_window is not None
             and self.settings_window.isVisible()
         ):
-            acc = "accessibility ok" if st.accessibility else "no accessibility - clicks blocked"
+            count = getattr(st, "hand_count", 0)
+            status = "Paused" if st.paused else (getattr(st, "rejected", "") or st.status_txt).capitalize()
+            if count > 1 and not st.paused:
+                status = f"{count} hands · {status}"
             self._status_label.setStringValue_(
-                f"{st.status_txt}  \u00b7  camera {st.cam_fps:.0f} fps  \u00b7  tracking {st.det_fps:.0f} fps\n"
-                f"taps {st.taps}   clicks {st.clicks}   double {st.doubles}   {acc}"
-            )
+                f"{status}   ·   {st.det_fps:.0f} fps   ·   " +
+                ("Clicks enabled" if st.accessibility else "Enable Accessibility for clicks"))
 
 
-    # ------------------------------------------------------------------
     def _refresh_update_item(self):
         info = self._update or {}
         state = info.get("state", "idle")
