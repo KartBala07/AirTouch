@@ -174,6 +174,7 @@ class Hand:
     pointing: bool = True             # index out, not a grip, not a flat palm
     wrist: Tuple[float, float] = (0.5, 0.75)   # normalized, for zone gating
     fingers: Tuple[bool, bool, bool, bool] = (True, False, False, False)
+    side: str = ""
     posture: str = "point"            # point | pinch | fist | palm | two_finger | none
 
 
@@ -267,9 +268,11 @@ class HandTracker:
         pinch = float(np.linalg.norm(pts[THUMB_TIP] - pts[INDEX_TIP]) / size)
         tip = pts[INDEX_TIP]
         score = 0.0
+        side = ""
         try:
             if result.handedness:
                 score = float(result.handedness[i][0].score)
+                side = result.handedness[i][0].category_name or ""
         except Exception:
             pass
         return Hand(
@@ -279,7 +282,7 @@ class HandTracker:
             pinch=pinch,
             index_extended=index_extended,
             points=pts,
-            score=score,
+            score=score, side=side,
             extended=extended,
             grip=grip,
             pointing=pointing,

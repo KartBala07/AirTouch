@@ -1,4 +1,6 @@
-# AirTouch 2.0.1 beta 2
+# AirTouch 2.0.2 beta 3
+
+AirTouch starts in dark mode. Use **Dark mode** in the menu bar to switch between dark and light. The preference is saved. Settings and Custom gestures use native Liquid Glass when available and a frosted macOS material on older systems.
 
 ### Voice commands
 
@@ -26,7 +28,7 @@ ring at a comfortable, consistent distance. In live mode, point away from your
 face for a quarter second to activate. Longer activation hold increases this to
 0.45 seconds. Check the menu for the reason a hand was ignored.
 
-The app considers two hands and follows one wrist at a time. A local frontal
+The app considers up to six hands and follows one wrist at a time. Choose **Control hand** in the menu to prefer your left or right hand, or use Automatic. Point with one hand first. If hands cross and tracking pauses, separate them, relax your fingers and point again. Handedness cannot identify a particular person. More hands may reduce the frame rate. A local frontal
 face detector excludes the chin and face area, including a short grace period
 for occlusion. Poor lighting, profiles and a hand already covering the face
 can defeat detection. A finger directly in front of the face can also be

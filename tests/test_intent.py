@@ -57,3 +57,33 @@ class InputTests(unittest.TestCase):
         for t in (1,2):
             c._live_step(None, None, [], t)
         c.actions_.right_up.assert_called_once()
+
+class CrowdedFrameTests(unittest.TestCase):
+    def test_six_hands(self):
+        owner = hand(400)
+        gate = Intent()
+        for i in range(5):
+            selected, reason = gate.select([owner], [], i*.08, .08)
+        self.assertFalse(reason)
+        others = [hand(x) for x in (70,220,575,745,900)]
+        for i in range(6):
+            crowd = others.copy()
+            crowd.insert(i,owner)
+            selected, reason = gate.select(crowd, [], .4+i*.05, .08)
+            self.assertIs(selected,owner)
+            self.assertFalse(reason)
+        self.assertIsNone(gate.select(others, [], .72, .08)[0])
+        self.assertIsNone(gate.select([others[0]], [], 1.5, .08)[0])
+
+    def test_crossing_and_preference(self):
+        a,b = hand(300),hand(350)
+        a.side,b.side = "Right","Left"
+        gate = Intent()
+        self.assertIsNone(gate.select([a,b], [], 0, .08)[0])
+        self.assertIs(gate.select([a,b], [], .1, .08, preferred="Right")[0],a)
+        self.assertIsNone(gate.select([b,a], [], .2, .08)[0])
+        a.pointing = False
+        gate.select([a], [], .3, .08)
+        a.pointing = True
+        self.assertTrue(gate.select([a], [], .4, .08)[1])
+        self.assertFalse(gate.select([a], [], .68, .08)[1])

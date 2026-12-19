@@ -617,6 +617,17 @@ class AppShell(NSObject):
         details.addItem_(menu_item(self, "Relaunch AirTouch", "relaunch:", ""))
         self.pause_item = menu_item(self, "Pause tracking", "togglePause:", "p")
         menu.addItem_(self.pause_item)
+        choices = NSMenu.alloc().init()
+        choices.setAutoenablesItems_(False)
+        self.hand_choices = []
+        for index, side in enumerate(("Automatic", "Left hand", "Right hand")):
+            choice = menu_item(self, side, "chooseHand:", "")
+            choice.setTag_(index)
+            self.hand_choices.append(choice)
+            choices.addItem_(choice)
+        control = menu_item(self, "Control hand", None, "")
+        control.setSubmenu_(choices)
+        menu.addItem_(control)
         self.strict_item = menu_item(self, "Longer activation hold", "toggleStrict:", "")
         menu.addItem_(self.strict_item)
         self.cursor_item = menu_item(self, "Show pointer ring", "toggleCursor:", "")
@@ -765,6 +776,10 @@ class AppShell(NSObject):
         self._run_update_worker(self._check_worker)
 
     # -- actions --------------------------------------------------------
+    def chooseHand_(self, sender):
+        self.config.set("hand_side", ("", "Left", "Right")[int(sender.tag())])
+        self.refresh()
+
     def toggleDark_(self, sender):
         dark = not self.config.get("dark")
         self.config.set("dark", dark)
@@ -921,8 +936,8 @@ class AppShell(NSObject):
         self._sliders["sens"] = slider
         self._value_labels["sens"] = _label("5.0% push", 388, y + 3, 90, 12, secondary=True)
         view.addSubview_(self._value_labels["sens"])
-        view.addSubview_(_label("Lower values need less movement", 178, y + 20, 190, 11, secondary=True))
-        y += 34
+        slider.setToolTip_("Lower values need less movement")
+        y += 39
 
         view.addSubview_(_label("Smoothing", 32, y + 3, 130, 13))
         slider = NSSlider.alloc().initWithFrame_(NSMakeRect(178, y - 3, 200, 24))
@@ -936,9 +951,7 @@ class AppShell(NSObject):
         self._sliders["smoothing"] = slider
         self._value_labels["smoothing"] = _label("0.30", 388, y + 3, 90, 12, secondary=True)
         view.addSubview_(self._value_labels["smoothing"])
-        view.addSubview_(_label("Steady                                      Responsive", 178, y + 20, 240, 11,
-                                secondary=True))
-        y += 34
+        slider.setToolTip_("Lower for stability, higher for faster movement")
 
         y = 297
         view.addSubview_(_label("Tracking", 32, y, 200, size=14, bold=True))
@@ -1051,6 +1064,8 @@ class AppShell(NSObject):
             self.last_voice = -10
         self.title_item.setTitle_(title)
         self.pause_item.setTitle_("Resume tracking" if st.paused else "Pause tracking")
+        for side, item in zip(("", "Left", "Right"), self.hand_choices):
+            item.setState_(int(side == self.config.get("hand_side")))
         self.strict_item.setState_(int(self.config.get("strict")))
 
         self._refresh_update_item()
@@ -1095,7 +1110,10 @@ class AppShell(NSObject):
             and self.settings_window is not None
             and self.settings_window.isVisible()
         ):
-            status = "Paused" if st.paused else st.status_txt.capitalize()
+            count = getattr(st, "hand_count", 0)
+            status = "Paused" if st.paused else (getattr(st, "rejected", "") or st.status_txt).capitalize()
+            if count > 1 and not st.paused:
+                status = f"{count} hands · {status}"
             self._status_label.setStringValue_(
                 f"{status}   ·   {st.det_fps:.0f} fps   ·   " +
                 ("Clicks enabled" if st.accessibility else "Enable Accessibility for clicks"))

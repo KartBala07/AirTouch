@@ -10,6 +10,7 @@ out=Path('shots')
 out.mkdir(exist_ok=True)
 c=main.Controller(SimpleNamespace(no_preview=True,dry_run=False,no_motion_gate=True))
 c.state.hand=True
+c.state.hand_count=4
 c.state.pointing=True
 c.state.status_txt='Tracking screen'
 c.state.accessibility=True

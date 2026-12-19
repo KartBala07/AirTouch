@@ -13,6 +13,7 @@ CONFIG_VERSION = 3
 DEFAULTS: Dict[str, Any] = {
     "strict": False,
     "dark": True,
+    "hand_side": "",
     "config_version": 3,
     "mode": "auto",            # auto | relative | absolute
     "gain": 2.2,               # air-trackpad cursor speed
@@ -74,6 +75,8 @@ class Config:
                     self.data[key] = float(value)
                 elif key in INTS:
                     self.data[key] = int(value)
+                elif key == "hand_side" and value in ("", "Left", "Right"):
+                    self.data[key] = value
                 elif key == "mode" and value in ("auto", "relative", "absolute"):
                     self.data[key] = str(value)
             except (TypeError, ValueError):

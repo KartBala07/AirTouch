@@ -182,6 +182,7 @@ class Controller:
         self.intent = Intent()
         self.poses = Poses()
         self.learning = False
+        self.input_context = None
         self.calib_points: List[Tuple[float, float]] = []
         self._smooth: Optional[Tuple[float, float]] = None
         self._cursor: Optional[Tuple[float, float]] = None
@@ -263,7 +264,7 @@ class Controller:
             w, h = self.cam.size
             print(f"[airtouch] camera {w}x{h} @ {self.cam.fps:.0f}fps")
 
-        self.tracker = HandTracker(num_hands=2)
+        self.tracker = HandTracker(num_hands=6)
         self.faces = FaceGuard()
         self.calib = None if self.args.calibrate else Calibration.load(self.calib_path())
         if self.calib is not None and (
@@ -931,8 +932,19 @@ class Controller:
                 self._last_track_t = now
                 hands = self.tracker.process_all(frame, ts)
                 boxes = self.faces.scan(frame, now) if hands else []
+                preferred = self.config.get("hand_side")
+                context = (preferred, self.learning, self.state.mode)
+                if self.input_context != context:
+                    self.input_context = context
+                    self.intent.reset()
+                    self.poses.samples.clear()
+                    self.poses.reset()
+                    self.detector.reset()
+                    self._live_step(frame, None, [], now)
+                self.state.hand_count = len(hands)
                 hand, reason = self.intent.select(hands, boxes, now, self.min_hand_scale,
-                                                  .45 if self.config.get("strict") else .25)
+                                                  .45 if self.config.get("strict") else .25,
+                                                  preferred, self.learning)
                 self.state.hand = bool(hands)
                 self.state.cam_fps = self.cam.fps
                 if hands:
@@ -940,7 +952,6 @@ class Controller:
                 calibrating = self.state.mode == "calibrate"
                 active = hand if not reason or calibrating else None
                 if self.learning and not calibrating:
-                    self.intent = Intent()
                     if hand is not None:
                         self.poses.samples.append((now, feature(hand)))
                     else:
@@ -1336,7 +1347,7 @@ def main(argv=None) -> int:
         shell._sync_controls()
         assert NSSpeechRecognizer and voice.COMMANDS
         FaceGuard()
-        tracker = HandTracker(num_hands=2)
+        tracker = HandTracker(num_hands=6)
         try:
             tracker.process_all(np.zeros((480, 640, 3), dtype=np.uint8), 1.0)
         finally:
