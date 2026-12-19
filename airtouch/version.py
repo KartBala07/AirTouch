@@ -1,6 +1,6 @@
 """Single source of truth for the version and the update source."""
 
-__version__ = "2.0.2"
+__version__ = "2.0.3"
 
 # GitHub repository that hosts releases (used by the in-app updater).
 REPO = "KartBala07/AirTouch"

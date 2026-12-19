@@ -1,4 +1,4 @@
-# AirTouch 2.0.2 beta 3
+# AirTouch 2.0.3 beta 4
 
 AirTouch starts in dark mode. Use **Dark mode** in the menu bar to switch between dark and light. The preference is saved. Settings and Custom gestures use native Liquid Glass when available and a frosted macOS material on older systems.
 
@@ -220,14 +220,13 @@ producing a calibration that clicks in the wrong place. The result lands in
   curled). The HUD says *"hand up - point your index finger"* while that happens.
 * A ring follows your fingertip (absolute mode also turns it light blue over the
   keyboard band, which is tracked but does nothing yet).
-* Both overlays collapse: the small **–** chip at the top-right of the camera
-  preview or the HUD shrinks it to a pill; click the pill to bring it back. The menu
-  item *Minimize overlays* (`cmd+M`) does both at once, and the choice is remembered.
+* Choose **Show Camera Preview** from the hand menu. The mirrored camera
+  view shows 21 dots on each detected hand. Blue marks the controlling hand,
+  white marks other hands and a ring highlights the active fingertip. The
+  rectangle shows the face exclusion area. Choose **Hide Camera Preview** or
+  close the window to keep tracking without the preview. It starts hidden
+  every launch. Pause tracking to release the camera. No video is saved.
 * Clicks in the top 26 px (menu bar / notch) are ignored on purpose.
-* A HUD in the top-left corner shows: zone, hand scale ratio, camera/detection fps,
-  calibration error, tap/click counters, and any warnings.
-* A camera preview sits in the bottom-right: green quad = calibrated screen,
-  blue band = keyboard zone, skeleton = tracked hand.
 * Tap = click at the fingertip. Two taps within 0.6 s and 8 cm = double-click.
 
 ## Weight
@@ -238,7 +237,7 @@ Measured on this machine while tracking at 640x480:
 |---|---|---|
 | capture | 1280x720 | 640x480 (4x fewer pixels) |
 | inference | up to 30 fps | capped at 20 fps |
-| preview pipeline | 20 fps resize + colour convert + CGImage | none while tracking |
+| preview pipeline | 20 fps resize + colour convert + CGImage | off unless requested |
 | window server work | 2 live panels + HUD redraws | one 80x80 cursor |
 | paused | camera still open | camera released |
 | app bundle | 282 MB | ~240 MB (opencv-python-headless) |

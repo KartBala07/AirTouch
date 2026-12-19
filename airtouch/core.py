@@ -771,3 +771,27 @@ def build_preview(
         cv2.circle(img, tuple(pts[INDEX_TIP]), 6, (60, 255, 140), 1, cv2.LINE_AA)
 
     return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+
+def tracking_preview(frame, hands, owner, boxes, width=720):
+    """Draw on a private copy of the already mirrored capture."""
+    height, src_width = frame.shape[:2]
+    scale = width / src_width
+    img = cv2.resize(frame, (width, round(height * scale)), interpolation=cv2.INTER_AREA)
+    for x, y, w, h in boxes:
+        # Outline the actual exclusion area used by near_face.
+        p = (round((x-.15*w)*scale), round((y-.1*h)*scale))
+        q = (round((x+1.15*w)*scale), round((y+1.35*h)*scale))
+        cv2.rectangle(img, p, q, (205, 192, 183), 1, cv2.LINE_AA)
+    for hand in sorted(hands, key=lambda h: h is owner):
+        pts = np.rint(hand.points * scale).astype(np.int32)
+        selected = hand is owner
+        ink = (255, 155, 35) if selected else (230, 225, 218)
+        for a, b in HAND_CONNECTIONS:
+            cv2.line(img, tuple(pts[a]), tuple(pts[b]), ink, 2 if selected else 1, cv2.LINE_AA)
+        for pt in pts:
+            cv2.circle(img, tuple(pt), 5 if selected else 4, (27, 16, 9), -1, cv2.LINE_AA)
+            cv2.circle(img, tuple(pt), 4 if selected else 3, ink, -1, cv2.LINE_AA)
+        if selected:
+            cv2.circle(img, tuple(pts[INDEX_TIP]), 10, (255,255,255), 2, cv2.LINE_AA)
+    return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)

@@ -2,12 +2,13 @@
 
 Deliberately UI-light: a menu-bar item that carries all live status, one small
 cursor ring, and a full-screen calibration overlay shown only while calibrating.
-No floating camera preview, no HUD window.
+The optional camera monitor is created only on request.
 """
 
 from __future__ import annotations
 
 import time
+from collections import deque
 from typing import Optional
 
 import numpy as np
@@ -27,6 +28,8 @@ from AppKit import (
     NSForegroundColorAttributeName,
     NSGraphicsContext,
     NSImage,
+    NSImageView,
+    NSImageScaleProportionallyUpOrDown,
     NSImageInterpolationHigh,
     NSImageInterpolationLow,
     NSMakeRect,
@@ -563,6 +566,7 @@ class AppShell(NSObject):
         self = objc.super(AppShell, self).init()
         if self is None:
             return None
+        self.monitor_window = None
         self.speech = None
         self.voice_pending = False
         self.last_voice = -10
@@ -615,6 +619,8 @@ class AppShell(NSObject):
         self.screen_item = menu_item(self, "Screen Recording: checking", None, "", enabled=False)
         details.addItem_(self.screen_item)
         details.addItem_(menu_item(self, "Relaunch AirTouch", "relaunch:", ""))
+        self.preview_item = menu_item(self, "Show Camera Preview", "togglePreview:", "")
+        menu.addItem_(self.preview_item)
         self.pause_item = menu_item(self, "Pause tracking", "togglePause:", "p")
         menu.addItem_(self.pause_item)
         choices = NSMenu.alloc().init()
@@ -662,6 +668,50 @@ class AppShell(NSObject):
         self.item.setMenu_(menu)
         self.refresh()
         self.auto_check()
+
+    def togglePreview_(self, sender):
+        if self.monitor_window is not None:
+            self.monitor_window.close()
+            return
+        win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            NSMakeRect(0, 0, 592, 382), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable,
+            NSBackingStoreBuffered, False)
+        win.setReleasedWhenClosed_(False)
+        win.setTitle_("AirTouch  ·  Camera Preview")
+        win.setDelegate_(self)
+        self.monitor_image = NSImageView.alloc().initWithFrame_(NSMakeRect(16, 51, 560, 315))
+        self.monitor_image.setImageScaling_(NSImageScaleProportionallyUpOrDown)
+        win.contentView().addSubview_(self.monitor_image)
+        self.monitor_label = _label("Waiting for camera…", 16, 16, 560, 13)
+        win.contentView().addSubview_(self.monitor_label)
+        self.monitor_window = win
+        self.monitor_stamp = -1
+        self.state.monitor = deque(maxlen=1)
+        self.monitor_timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+            .05, self, "monitorTick:", None, True)
+        self.preview_item.setTitle_("Hide Camera Preview")
+        win.center()
+        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        win.makeKeyAndOrderFront_(None)
+
+    def monitorTick_(self, timer):
+        frames = self.state.monitor
+        if frames is None:
+            return
+        try:
+            stamp, rgb, count, status = frames[-1]
+        except IndexError:
+            stamp = -1
+        if self.state.paused or stamp < 0 or time.monotonic() - stamp > .8:
+            self.monitor_image.setImage_(None)
+            self.monitor_label.setStringValue_("Camera paused" if self.state.paused else "Waiting for camera…")
+            return
+        if self.monitor_stamp != stamp:
+            self.monitor_stamp = stamp
+            self.monitor_image.setImage_(image_from_rgb(rgb))
+            noun = "hand" if count == 1 else "hands"
+            self.monitor_label.setStringValue_(
+                f"{count} {noun}   ·   {status.capitalize()}   ·   Blue controls the pointer")
 
     def toggleVoice_(self, sender):
         if self.speech is not None:
@@ -1022,6 +1072,14 @@ class AppShell(NSObject):
             self.settings_window.orderOut_(None)
 
     def windowWillClose_(self, note):
+        if note.object() == self.monitor_window:
+            self.state.monitor = None
+            self.monitor_timer.invalidate()
+            self.monitor_timer = None
+            self.monitor_image.setImage_(None)
+            self.monitor_image = self.monitor_label = self.monitor_window = None
+            self.preview_item.setTitle_("Show Camera Preview")
+            return
         try:
             NSApplication.sharedApplication().setActivationPolicy_(
                 NSApplicationActivationPolicyAccessory

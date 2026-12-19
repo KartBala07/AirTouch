@@ -33,13 +33,26 @@ def render(view,name):
     data.writeToFile_atomically_(str(out/(name+'.png')),True)
 try:
     shell.start()
-    shell.show_settings()
-    render(shell.panel,'Settings')
-    editor=gestures_ui.GesturesEditor.alloc().initWithController_(c)
-    render(editor.panel,'Gestures')
-    shell.toggleDark_(None)
-    render(shell.panel,'Light')
-    shell.toggleDark_(None)
+    import numpy as np
+    import time
+    from airtouch.core import tracking_preview
+    shell.togglePreview_(None)
+    pts=np.array([(0,105),(-35,78),(-62,45),(-83,10),(-94,-20),
+                  (-43,-1),(-51,-57),(-54,-89),(-56,-118),
+                  (-8,-10),(-9,-72),(-10,-108),(-11,-140),
+                  (25,-3),(32,-58),(36,-93),(38,-119),
+                  (54,14),(68,-23),(75,-45),(81,-66)])
+    hands=[SimpleNamespace(points=pts+ [192,217]), SimpleNamespace(points=pts*[-1,1]+[522,217])]
+    frame=np.full((405,720,3),(34,20,10),dtype=np.uint8)
+    rgb=tracking_preview(frame,hands,hands[1],[])
+    shell.state.monitor.append((time.monotonic(),rgb,2,'Tracking'))
+    shell.monitorTick_(None)
+    v=shell.monitor_window.contentView()
+    container=PreviewBackground.alloc().initWithFrame_(v.bounds())
+    shell.monitor_window.setContentView_(container)
+    container.addSubview_(v)
+    render(container,'Camera')
+    shell.togglePreview_(None)
 except Exception:
     traceback.print_exc()
 for p in out.glob('*.png'):
