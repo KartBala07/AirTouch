@@ -1,0 +1,22 @@
+name: Render AppKit preview
+on:
+  push:
+    branches: [preview-beta2]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q -r requirements.txt
+      - run: python preview.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AirTouch-preview
+          path: shots/*.png
